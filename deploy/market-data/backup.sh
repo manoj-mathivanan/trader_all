@@ -32,6 +32,5 @@ docker run --rm --log-driver none --network host --memory 256m --memory-swap 384
     > "$path.partial"
 docker exec -i "$server" pg_restore --list < "$path.partial" > /dev/null
 mv "$path.partial" "$path"
-# Keep three daily dumps on this small VM; an external copy is still needed
-# for disaster recovery. Never delete database files or original JSON inputs.
-find "$directory" -maxdepth 1 -type f -name 'market-data-*.dump' -mtime +2 -delete
+# Keep only the newly validated dump. Never delete database files or original inputs.
+find "$directory" -maxdepth 1 -type f -name 'market-data-*.dump' ! -name "$(basename "$path")" -delete

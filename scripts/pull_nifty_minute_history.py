@@ -20,6 +20,7 @@ CALENDAR_SOURCES = [
     'https://www.nseindia.com/resources/exchange-communication-holidays?apiversion=v2',
     'https://www.niftyindices.com/Press_Release/ind_prs24012025_3.pdf',
     'https://nsearchives.nseindia.com/content/circulars/CMPT72389.pdf',
+    'https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf',
 ]
 # Reviewed NSE equity calendar for the bounded October 2024–November 2026 pull.
 HOLIDAYS = set('''2024-10-02 2024-11-01 2024-11-15 2024-11-20 2024-12-25
@@ -32,7 +33,7 @@ EXTRA_SESSIONS = {'2025-02-01', '2026-02-01', '2024-11-01', '2025-10-21'}
 
 
 def expected_calendar(start, end):
-    if start < date(2024, 10, 1) or end > date(2026, 11, 3):
+    if start < date(2024, 10, 1) or end > date(2026, 11, 4):
         raise ValueError('Extend the reviewed exchange calendar before using dates outside this range.')
     days = []
     while start <= end:

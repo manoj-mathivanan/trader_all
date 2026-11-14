@@ -51,6 +51,24 @@ assert.ok(context.detail.body.includes('Buy back / minute'));
 assert.ok(context.detail.body.includes('155993.97'));
 console.log('Backtest summary, capital graph input and all 494 daily ledger rows passed.');
 
+
+context.pullbackReport=JSON.parse(fs.readFileSync('dashboard/reports/hdfcbank-short-pullback.json','utf8'));
+context.rangeReport=JSON.parse(fs.readFileSync('dashboard/reports/hdfcbank-short-range.json','utf8'));
+vm.runInContext('intradayPullbackBacktest=pullbackReport; intradayRangeBacktest=rangeReport; globalThis.summary=intradayBacktestView(); intradayBacktestDetails(rangeReport.id);',context);
+assert.equal((context.summary.match(/class="intraday-backtest-row"/g)||[]).length,4);
+assert.ok(context.summary.includes('Short downtrend pullback'));
+assert.ok(context.summary.includes('Short range rejection'));
+assert.ok(context.detail.body.includes('Stop '));
+assert.ok(context.detail.body.includes('signal '));
+assert.ok(context.detail.body.includes('out-of-sample'));
+assert.ok(context.detail.body.includes('Sell / entry minute'));
+assert.ok(!context.detail.title.includes('09:30'));
+vm.runInContext('intradayBacktest=null; intradayBacktestError="Baseline unavailable"; globalThis.summary=intradayBacktestView(); intradayBacktestDetails(pullbackReport.id);',context);
+assert.ok(context.summary.includes('Baseline unavailable'));
+assert.ok(context.summary.includes('Short range rejection'));
+assert.ok(context.detail.body.includes('0 target successes / 0 failures'));
+console.log('Signal entries, stops, skipped sessions, zero-trade results and partial report availability passed.');
+
 context.smallReport=JSON.parse(fs.readFileSync('dashboard/reports/hdfcbank-target02.json','utf8'));
 vm.runInContext('intradaySmallTargetBacktest=smallReport; globalThis.summary=intradayBacktestView(); intradayBacktestDetails(smallReport.id);',context);
 assert.ok(context.summary.includes('387 / 107'));

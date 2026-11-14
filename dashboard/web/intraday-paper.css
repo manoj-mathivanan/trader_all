@@ -1,0 +1,44 @@
+.ip-layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:18px;align-items:start}.ip-chart{min-width:0}.ip-signals .table-wrap{max-height:520px;overflow:auto}.ip-signals small{display:block;font-size:11px;white-space:nowrap}.ip-reason{min-width:240px;max-width:320px;white-space:normal!important}.ip-chart select{max-width:160px;padding:8px;border:1px solid #aaa;border-radius:6px;background:transparent;color:inherit}@media(max-width:1050px){.ip-layout{grid-template-columns:1fr}.ip-signals .table-wrap{max-height:230px}}
+.ip-page .page-heading{margin-bottom:10px;gap:10px}
+.ip-page .page-heading h1{font-size:26px}
+.ip-page .page-heading .eyebrow{margin-bottom:3px}
+.ip-page .page-heading p{margin-top:3px}
+.ip-page .panel,.ip-page .stats{margin-bottom:9px}
+.ip-page .panel-head,.ip-page .panel-body{padding:8px 12px}
+.ip-page .panel-head h2{font-size:15px}
+.ip-page .panel-head p{margin-top:2px}
+.ip-page .panel-body p{font-size:12px;line-height:1.45}
+.ip-page .panel-body p+p{margin-top:5px}
+.ip-page .actions,.ip-page .stats,.ip-page .ip-layout{gap:8px}
+.ip-page .button{padding:5px 9px;min-height:28px}
+.ip-page .stat{padding:7px 11px}
+.ip-page .stat .value{font-size:20px;margin:3px 0 1px}
+.ip-page .stat .hint{line-height:1.25}
+.ip-page th,.ip-page td{padding:5px 8px}
+.ip-page .ip-settings-panel summary{padding:7px 12px;cursor:pointer}
+.ip-page .ip-settings-panel .toolbar{margin-top:8px;gap:8px}
+.ip-page .ip-chart select{padding:4px 8px}
+.ip-page .ip-candle-readout{display:block;height:2.5rem;overflow:auto;padding:4px 12px;font-size:.76rem;font-variant-numeric:tabular-nums}
+.ip-page .ip-candles{display:block;width:100%;cursor:crosshair}
+#ip-history-chart{border-bottom:1px solid var(--line)}
+.ip-history-plot{min-height:120px}
+.ip-page .ip-tabs{margin-bottom:8px}
+.ip-page .panel-head select,.ip-page .panel-head input[type=date]{padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:inherit}
+.ip-layout{grid-template-columns:minmax(0,1fr) minmax(350px,30%);align-items:stretch}
+.ip-layout .ip-signals{display:flex;flex-direction:column;min-width:0}
+.ip-layout .ip-signals .panel-head{flex:none}
+.ip-layout .ip-signals .table-wrap{flex:1;min-height:0;max-height:none;contain:size}
+.ip-page .ip-watch-table{width:100%;min-width:0;table-layout:auto;font-variant-numeric:tabular-nums}
+.ip-page .ip-watch-table :is(th,td){padding:5px 4px;white-space:nowrap;text-align:right;font-size:11px}
+.ip-page .ip-watch-table :is(th,td):first-child{text-align:left}
+.ip-watch-table button{background:none;border:0;padding:1px;color:inherit;font:inherit;font-weight:650}
+.ip-watch-table th{position:sticky;top:0;background:var(--panel);z-index:1}
+.ip-watch-selected{background:var(--soft)}
+.ip-up{color:#16876e}.ip-down{color:#cc4141}
+.ip-pnl{font-weight:650;font-variant-numeric:tabular-nums}
+[data-theme=dark] .ip-up{color:#64cba8}
+[data-theme=dark] .ip-down{color:#ff8888}
+@media(max-width:1050px){
+  .ip-layout{grid-template-columns:1fr}
+  .ip-layout .ip-signals .table-wrap{flex:auto;max-height:230px;contain:none}
+}

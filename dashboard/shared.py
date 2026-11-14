@@ -1,4 +1,4 @@
-"""Local frontend using the production API; no local database or workers."""
+"""Production API frontend with an isolated local EMA/VWAP research runner."""
 from http.cookies import SimpleCookie
 from pathlib import Path
 
@@ -6,6 +6,8 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from dashboard.intraday_reports import static_backtest
+from dashboard.api.ema_vwap import router as ema_vwap_router
 
 PRODUCTION = 'https://trader.manojmathivanan.com'
 WEB = Path(__file__).resolve().parent / 'web'
@@ -17,6 +19,9 @@ HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate',
 
 def create_app(*, transport=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    # Register before the generic proxy. These routes use frozen local research
+    # inputs only and inherit the loopback/origin boundary below.
+    app.include_router(ema_vwap_router)
 
     @app.middleware('http')
     async def boundary(request: Request, call_next):
@@ -41,12 +46,7 @@ def create_app(*, transport=None):
     async def intraday_target_report(report_id: str, request: Request):
         if report_id.startswith('custom-'):
             return await proxy(request, 'intraday/backtests/'+report_id)
-        if report_id not in ('hdfcbank-target', 'hdfcbank-short-target', 'hdfcbank-target02', 'hdfcbank-short-target02', 'reliance-target02', 'reliance-short-target02'):
-            return JSONResponse({'detail': 'Unknown backtest.'}, status_code=404)
-        report = WEB.parent / 'reports' / (report_id + '.json')
-        if not report.is_file():
-            return JSONResponse({'detail': 'This backtest has not been generated.'}, status_code=404)
-        return FileResponse(report, media_type='application/json')
+        return static_backtest(report_id)
 
     @app.api_route('/api/{path:path}', methods=['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     async def proxy(request: Request, path: str):

@@ -12,7 +12,7 @@ from core.market_data import MarketDataFeed_pb2 as proto
 from core.research import intraday_data, store
 
 
-def decode(payload):
+def decode(payload, *, require_book=True):
     response = proto.FeedResponse()
     try:
         response.ParseFromString(payload)
@@ -26,14 +26,17 @@ def decode(payload):
         if not key.startswith('NSE_EQ|') or feed.WhichOneof('FeedUnion') != 'fullFeed' or feed.fullFeed.WhichOneof('FullFeedUnion') != 'marketFF':
             continue
         market = feed.fullFeed.marketFF
-        if not market.marketLevel.bidAskQuote:
+        if not math.isfinite(market.ltpc.ltp) or market.ltpc.ltp <= 0:
             continue
-        depth = market.marketLevel.bidAskQuote[0]
+        depth = market.marketLevel.bidAskQuote[0] if market.marketLevel.bidAskQuote else proto.Quote()
         values = (market.ltpc.ltp, depth.bidP, depth.askP)
-        if not all(math.isfinite(p) and p > 0 for p in values) or depth.bidP > depth.askP or min(depth.bidQ, depth.askQ) <= 0:
+        if require_book and (not all(math.isfinite(p) and p > 0 for p in values) or depth.bidP > depth.askP or min(depth.bidQ, depth.askQ) <= 0):
             continue
         updates.append(dict(key=key, timestamp=int(response.currentTs), trade_timestamp=int(market.ltpc.ltt),
                             price=market.ltpc.ltp, bid=depth.bidP, ask=depth.askP,
+                            volume=int(market.vtt),
+                            previous_close=market.ltpc.cp if math.isfinite(market.ltpc.cp) and market.ltpc.cp > 0 else None,
+                            indicative_price=market.ltpc.iep.value if market.ltpc.HasField('iep') else None,
                             bid_quantity=int(depth.bidQ), ask_quantity=int(depth.askQ)))
     return dict(kind=proto.Type.Name(response.type), timestamp=int(response.currentTs), market_status=status, quotes=updates)
 

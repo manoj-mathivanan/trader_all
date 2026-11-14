@@ -31,8 +31,8 @@ let selectedPaperScenario = null;
 const paperPortfolio = () => isIndicatorStrategy(selectedPaperStrategy) ? ((selectedPaperStrategy==='four_indicator_analyst'?state.analyst_indicator_paper_scenarios:selectedPaperStrategy==='five_indicator_swing'?state.five_indicator_paper_scenarios:state.four_indicator_paper_scenarios)||[]).find(p=>p.id===(selectedPaperScenario||selectedPaperStrategy))||null : selectedPaperStrategy==='scalping' ? state.scalping_paper??state.paper_portfolios?.scalping??null : selectedPaperStrategy==='swing_patterns'&&selectedPaperScenario ? (state.paper_scenarios||[]).find(p=>p.id===selectedPaperScenario)||null : state.paper_portfolios?.[selectedPaperStrategy] ?? (selectedPaperStrategy==='swing_patterns'?state.paper_portfolio:null);
 const paperSchema = () => state.paper_schemas?.[selectedPaperStrategy] ?? (selectedPaperStrategy==='swing_patterns'?state.paper_schema:null);
 const paperPath = action => `strategies/${encodeURIComponent(selectedPaperStrategy)}/paper/${action}${['swing_patterns','four_indicator_swing','five_indicator_swing','four_indicator_analyst'].includes(selectedPaperStrategy)&&selectedPaperScenario?'?portfolio_id='+encodeURIComponent(selectedPaperScenario):''}`;
-const nav = [['overview','Home','⌂'],['data','Market data','⌁'],['backtests','Backtest','↗'],['intraday','Intraday','⌁'],['futures','Futures','⌁'],['paper','Paper trade','◎'],['live','Live trade','●'],['settings','Settings','⚙'],['jobs','Jobs & logs','≡'],['company','Fundamental','◇'],['news','News','◷']];
-const workspaceViews = ['overview','data','company','investor','backtests','momentum','scalping','intraday','futures','paper','live','jobs','settings','news'];
+const nav = [['overview','Home','⌂'],['data','Market data','⌁'],['backtests','Backtest','↗'],['intraday','Intraday','⌁'],['futures','Futures','⌁'],['intraday-paper','Intraday papertrade','◎'],['paper','Paper trade','◎'],['live','Live trade','●'],['settings','Settings','⚙'],['jobs','Jobs & logs','≡'],['company','Fundamental','◇'],['news','News','◷']];
+const workspaceViews = ['overview','data','company','investor','backtests','momentum','scalping','intraday','intraday-paper','futures','paper','live','jobs','settings','news'];
 
 async function api(path, method='GET', body) {
   const accountVersion=typeof accountGeneration==='undefined'?0:accountGeneration;
@@ -627,7 +627,7 @@ function render(){
   $('.workspace-menu').addEventListener('click',event=>{
     if(event.target.closest('a')){const menu=$('.workspace-menu');menu.open=false;menu.querySelector('summary').focus();}
   });
-  $('#view').innerHTML=({overview,admin:()=>adminView(),data:()=>researchTabs()+dataView(),news:()=>newsView(),company:()=>companyReviewView(),investor:()=>investorView(),backtests:backtestsView,momentum:momentumView,scalping:scalpingView,intraday:()=>intradayCalculatorView(),futures:()=>researchArchiveView('futures'),paper:paperView,live:()=>liveView(),jobs:jobsView,settings:()=>settingsView()+(typeof liveConnectionView==='function'?liveConnectionView():'')}[currentView])();
+  $('#view').innerHTML=({overview,admin:()=>adminView(),data:()=>researchTabs()+dataView(),news:()=>newsView(),company:()=>companyReviewView(),investor:()=>investorView(),backtests:backtestsView,momentum:momentumView,scalping:scalpingView,intraday:()=>intradayCalculatorView(),'intraday-paper':()=>intradayPaperView(),futures:()=>researchArchiveView('futures'),paper:paperView,live:()=>liveView(),jobs:jobsView,settings:()=>settingsView()+(typeof liveConnectionView==='function'?liveConnectionView():'')}[currentView])();
   cleanWorkspaceCopy($('#view'));
   if(typeof permissionControls==='function')permissionControls($('#view'));
 }

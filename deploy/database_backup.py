@@ -1,4 +1,4 @@
-"""Dump both isolated application databases onto the existing attached volume."""
+"""Back up the active shared application database onto the attached volume."""
 from datetime import datetime,timezone
 import hashlib
 import json
@@ -18,7 +18,7 @@ def main():
     directory.mkdir(parents=True,exist_ok=True);directory.chmod(0o700)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     receipts=[]
-    for environment in ('production','local'):
+    for environment in ('local',):
         path=directory/('trader-'+environment+'-'+stamp+'.dump')
         temporary=path.with_suffix('.partial')
         command=['docker','run','--rm','--log-driver','none','--network','host','--memory','256m','--memory-swap','512m','--cpus','0.5',
@@ -40,9 +40,9 @@ def main():
             key_backup=key_directory/key_name
             if not key_backup.exists():shutil.copy2(key,key_backup);key_backup.chmod(0o600)
             receipts.append(dict(environment=environment,file=path.name,bytes=path.stat().st_size,sha256=checksum.hexdigest(),token_key='keys/'+key_name))
-            # Preserve the existing seven-daily-backup policy, after a new dump
+            # Keep only the newest backup, after a new dump
             # has passed validation. Only this script's own named dumps qualify.
-            for old in sorted(directory.glob('trader-'+environment+'-*.dump'),reverse=True)[7:]:
+            for old in sorted(directory.glob('trader-'+environment+'-*.dump'),reverse=True)[1:]:
                 old.unlink();old.with_suffix('.sha256').unlink(missing_ok=True)
         finally:
             temporary.unlink(missing_ok=True)

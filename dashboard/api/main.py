@@ -28,6 +28,7 @@ from core.research import accounts, identity
 from dashboard.api.accounts import router as accounts_router, PUBLIC as AUTH_PUBLIC, admin_request
 from dashboard.api.intraday import router as intraday_router
 from dashboard.api.intraday_backtests import router as intraday_backtests_router
+from dashboard.api import intraday_paper
 from starlette.concurrency import run_in_threadpool
 
 WEB = Path(__file__).resolve().parents[1] / 'web'
@@ -72,12 +73,18 @@ async def lifespan(app):
         stop, thread = None, None
         from core.research import investor_workflow
         investor_stop, investor_thread = investor_workflow.start()
+        paper_schedule = None
         if PAPER_ENABLED:
             scheduler.recover_interrupted()
             stop, thread = scheduler.start()
+            paper_schedule = intraday_paper.schedule()
         try:
             yield
         finally:
+            if paper_schedule:
+                paper_schedule[0].set()
+                paper_schedule[1].join(timeout=3)
+            intraday_paper.shutdown()
             live.shutdown()
             investor_stop.set()
             investor_thread.join(timeout=2)
@@ -97,6 +104,7 @@ app.include_router(live_trading_router)
 app.include_router(accounts_router)
 app.include_router(intraday_backtests_router)
 app.include_router(intraday_router)
+app.include_router(intraday_paper.router)
 
 
 @app.middleware('http')
