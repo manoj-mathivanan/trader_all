@@ -42,6 +42,10 @@ def create_app(*, transport=None):
     def index():
         return FileResponse(WEB / 'index.html')
 
+    @app.get('/intraday2')
+    def intraday2():
+        return FileResponse(WEB / 'intraday2.html')
+
     @app.get('/api/intraday/backtests/{report_id}')
     async def intraday_target_report(report_id: str, request: Request):
         if report_id.startswith('custom-'):

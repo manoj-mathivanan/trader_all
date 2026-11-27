@@ -1,0 +1,493 @@
+'use strict';
+
+const root = document.querySelector('#settings');
+const presetsNode = document.querySelector('#presets');
+const reportNode = document.querySelector('#report');
+const historyNode = document.querySelector('#history');
+const historyPanel = document.querySelector('#history-panel');
+const paperNode = document.querySelector('#paper');
+const paperHistoryNode = document.querySelector('#paper-history');
+const pageNames = {backtest: 'Backtest', 'backtest-history': 'Backtest history',
+  papertrade: 'Papertrade', 'papertrade-history': 'Papertrade history'};
+let page, paperTimer, paperOffset;
+const statusNode = document.querySelector('#status');
+const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
+  ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[char]);
+const fmt = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
+const money = value => '₹' + fmt.format(value);
+const percent = value => fmt.format(value) + '%';
+const configDrafts = new Map();
+let options, preset, activeRun, reportId, reportOffset, reportSymbol, historyOffset;
+let viewVersion = 0;
+let reportVersion = 0;
+
+function message(text, isError = false) {
+  statusNode.textContent = text;
+  statusNode.classList.toggle('error', isError);
+}
+
+async function api(path, body) {
+  const response = await fetch('/api/intraday2/' + path, body ? {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Trader-Request': 'local-ui'},
+    body: JSON.stringify(body)} : undefined);
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = Array.isArray(json.detail) ? json.detail.map(item =>
+      `${item.loc?.at(-1) === 'body' ? '' : (item.loc?.at(-1) || '') + ' · '}${item.msg}`).join(' ') : json.detail;
+    if (response.status === 401) {
+      const error = new Error('Sign in through the Trader workspace, then reopen Intraday2.');
+      error.signIn = true;
+      throw error;
+    }
+    throw new Error(detail || 'The production service could not complete the request.');
+  }
+  return json;
+}
+
+function selectField(name, label, values, config, wide = false) {
+  const choices = Object.entries(values).map(([value, text]) =>
+    `<option value="${esc(value)}" ${String(config[name]) === value ? 'selected' : ''}>${esc(text)}</option>`).join('');
+  return `<label class="field ${wide ? 'wide' : ''}"><span>${esc(label)}</span><select name="${name}">${choices}</select></label>`;
+}
+
+function inputField(name, label, type, config, attrs = '') {
+  return `<label class="field"><span>${esc(label)}</span><input required name="${name}" type="${type}" value="${esc(config[name])}" ${attrs}></label>`;
+}
+
+function checkField(name, value, label) {
+  return `<label class="checkbox"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}>${esc(label)}</label>`;
+}
+
+const modes = {orb_supertrend: 'ORB + VWAP + Supertrend'};
+const strategyFields = {
+  ema_ha: [['s1FastEma','Fast EMA period',2,50,1], ['s1SlowEma','Slow EMA period',5,200,1],
+    ['s1BuyRsiMin','Buy RSI minimum',1,99], ['s1BuyRsiMax','Buy RSI maximum',1,99],
+    ['s1SellRsiMin','Sell RSI minimum',1,99], ['s1SellRsiMax','Sell RSI maximum',1,99],
+    ['s1EntrySpread','Entry spread (%)',0], ['s1SlPct','EMA spread stop (%)',.05], ['s1TargetPct','Target (%)',.1]],
+  orb_supertrend: [['orbMins','ORB window (min)',5,60,1], ['s2TargetPct','Target (%)',.1],
+    ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]],
+  sar_rsi: [['s3SarStep','SAR step',.01], ['s3SarMax','SAR max',.05],
+    ['s3TargetPct','Target (%)',.1], ['s3SlPct','Stop loss (%)',.1]],
+  fib_zone: [['s4Lookback','Swing lookback (bars)',5,60,1], ['s4TargetPct','Target (%)',.1]]
+};
+
+function readSettings() {
+  const config = {...defaults()};
+  for (const name of Object.keys(config)) {
+    const field = root.elements.namedItem(name);
+    if (!field) continue;
+    config[name] = field.type === 'checkbox' ? field.checked :
+      typeof config[name] === 'number' ? (field.value === '' ? '' : Number(field.value)) : field.value;
+  }
+  config.stocks = [...root.querySelectorAll('[name="stock"]:checked')].map(field => field.value);
+  return config;
+}
+
+function defaults() {
+  const stocks = options.stocks;
+  const range = dateRange(stocks);
+  return {...options.presets[preset].settings, stocks,
+    fromDate: range.from, toDate: range.to, preset};
+}
+
+function dateRange(stocks) {
+  const covered = stocks.map(stock => options.coverage[stock]).filter(Boolean);
+  return {
+    from: covered.map(pair => pair[0]).sort().at(-1) || options.fromDate,
+    to: covered.map(pair => pair[1]).sort()[0] || options.toDate,
+  };
+}
+
+function renderSettings(config) {
+  const numeric = (name, title, min, max, step = 'any') => inputField(name, title, 'number', config,
+    `min="${min}" ${max === undefined ? '' : `max="${max}"`} step="${step}"`);
+  const select = (name, label, values, wide) => selectField(name, label, values, config, wide);
+  const dateAttrs = `min="${esc(options.fromDate)}" max="${esc(options.toDate)}"`;
+  const stocks = new Set(config.stocks);
+  root.innerHTML = `
+    <section class="panel">
+      <div class="section-head"><h2>Universe and scanner</h2><span id="stock-count"></span></div>
+      <div class="fields">
+        ${select('universeFilter','Selection rule', {all:'All selected stocks', top1_gap:'Top 1 gap up & down',
+          top2_gap:'Top 2 gap up & down', top5_gap:'Top 5 gap up & down', fifo:'FIFO with equal capital slots'}, true)}
+        <div id="fifo-fields" class="field wide">${numeric('fifoCount','Max FIFO stocks per day',1,50,1)}</div>
+        <div id="gap-fields" class="field wide">
+          ${select('gapTiming','Gap check',{entry_start:'At entry start', open_915:'At market open (09:15)'})}
+          ${select('rvolMode','Volume filter',{opt_a:'Min relative volume + gap', opt_b:'Gap × relative volume',
+            opt_c1:'Min session volume + gap', opt_c2:'Top volume and gap', off:'Gap only'})}
+          <div id="volume-field">${numeric('minRvol','Minimum volume threshold',0)}</div>
+          ${checkField('rescan3m',config.rescan3m,'Rescan every 3 minutes if no stocks qualify')}
+        </div>
+      </div>
+      <details class="stock-box"><summary>Choose Nifty 50 stocks</summary>
+        <div class="actions"><button type="button" data-command="all">Select all</button><button type="button" data-command="none">Clear selection</button></div>
+        <div class="stocks">${options.stocks.map(symbol => `<label class="checkbox"><input type="checkbox"
+          name="stock" value="${esc(symbol)}" ${stocks.has(symbol) ? 'checked' : ''}>${esc(symbol)}</label>`).join('')}</div>
+      </details>
+    </section>
+    <section class="panel"><div class="section-head"><h2>Session and candles</h2></div><div class="fields">
+      ${inputField('fromDate','From date','date',config,dateAttrs)}
+      ${inputField('toDate','To date','date',config,dateAttrs)}
+      ${select('timeframeMins','Candle timeframe',{1:'1 minute',3:'3 minutes',5:'5 minutes',10:'10 minutes',15:'15 minutes'})}
+      ${numeric('slippagePct','Slippage (% per side)',0,99.99)}
+      ${select('entryFillMode','Entry fill price',{ocl3:'Average of open, close and low',close:'Candle close',hlc3:'Average of high, low and close'},true)}
+    </div></section>
+    <section class="panel"><div class="section-head"><h2>Strategy engine</h2>
+      <button type="button" data-command="reset">Reset defaults</button></div><div class="fields">
+      ${inputField('entryStart','Entry start (IST)','time',config,'min="09:15" max="15:14"')}
+      ${inputField('entryEnd','Entry end (IST)','time',config,'min="09:15" max="15:14"')}
+      ${select('exitMode','Stop and target exits',{strict_close:'Candle close',wick_touch:'Intrabar high / low touch'},true)}
+    </div>
+    ${Object.entries(strategyFields).map(([strategy, fields]) => `<div class="fields" data-strategy-fields="${strategy}">
+      ${fields.map(args => numeric(...args)).join('')}</div>`).join('')}
+    </section>
+    <section class="panel"><div class="section-head"><h2>Capital and sizing</h2></div><div class="fields">
+      ${numeric('capital','Base capital (₹)',5000,1000000000)}
+      ${numeric('maxTradesPerDay','Max trades per stock/day',1,10,1)}
+      ${select('sizingMode','Sizing',{mis_5x:'5× MIS full margin',cash_1x:'1× cash equity',risk_pct:'Fixed risk per trade'},true)}
+      <div id="risk-field" class="field wide">${numeric('riskPct','Risk per trade (%)',.1,20)}</div>
+      <div class="field wide">${checkField('compounded',config.compounded,'Compound equity between trades')}</div>
+    </div></section>
+    <button class="primary" type="submit">Run backtest</button>`;
+  root.hidden = false;
+  updateFields();
+}
+
+function setFieldsVisible(group, visible) {
+  group.hidden = !visible;
+  for (const input of group.querySelectorAll('input, select')) input.disabled = !visible;
+}
+
+function updateFields() {
+  const fields = root.elements;
+  const strategy = options.presets[preset].settings.strategy;
+  const universe = fields.namedItem('universeFilter').value;
+  const volume = fields.namedItem('rvolMode').value;
+  const useGap = universe.startsWith('top');
+  for (const group of root.querySelectorAll('[data-strategy-fields]'))
+    setFieldsVisible(group, group.dataset.strategyFields === strategy);
+  setFieldsVisible(root.querySelector('#fifo-fields'), universe === 'fifo');
+  setFieldsVisible(root.querySelector('#gap-fields'), useGap);
+  setFieldsVisible(root.querySelector('#volume-field'), useGap && ['opt_a','opt_c1'].includes(volume));
+  root.querySelector('#volume-field span').textContent = volume === 'opt_c1' ? 'Minimum volume (shares)' : 'Minimum RVOL';
+  setFieldsVisible(root.querySelector('#risk-field'), fields.namedItem('sizingMode').value === 'risk_pct');
+  const checked = [...root.querySelectorAll('[name="stock"]:checked')].map(field => field.value);
+  const range = dateRange(checked);
+  for (const name of ['fromDate', 'toDate']) {
+    fields[name].min = range.from;
+    fields[name].max = range.to;
+  }
+  root.querySelector('#stock-count').textContent = `${checked.length} selected`;
+  root.querySelector('[type="submit"]').disabled = Boolean(activeRun) || !checked.length;
+}
+
+function presetName(key) {
+  return options.presets[key].name;
+}
+
+async function showPreset() {
+  if (preset && page === 'backtest') configDrafts.set(preset, readSettings());
+  const [next, nextPage] = location.hash.slice(1).split('/');
+  preset = Object.hasOwn(options.presets, next) ? next : Object.keys(options.presets)[0];
+  page = Object.hasOwn(pageNames, nextPage) ? nextPage : 'backtest';
+  const version = ++viewVersion;
+  clearTimeout(paperTimer);
+  reportId = null;
+  reportNode.hidden = true;
+  root.hidden = true;
+  historyPanel.hidden = page !== 'backtest-history';
+  paperNode.hidden = page !== 'papertrade';
+  paperHistoryNode.hidden = page !== 'papertrade-history';
+  historyOffset = paperOffset = 0;
+  presetsNode.innerHTML = Object.keys(options.presets).map(key =>
+    `<a href="#${key}/${page}" ${key === preset ? 'aria-current="page"' : ''}>${esc(presetName(key))}</a>`).join('');
+  document.querySelector('#strategy-summary').textContent = options.presets[preset].summary;
+  document.querySelector('#strategy-pages').innerHTML = Object.entries(pageNames).map(([key, name]) =>
+    `<a href="#${preset}/${key}" ${key === page ? 'aria-current="page"' : ''}>${name}</a>`).join('');
+  if (!activeRun) message('');
+  try {
+    if (page === 'backtest') {
+      renderSettings(configDrafts.get(preset) || defaults());
+      if (!options.stocks.length) message('No one-minute stock history is available in PostgreSQL.');
+    } else if (page === 'backtest-history') {
+      historyNode.textContent = 'Loading backtests…';
+      await showHistory(version);
+    } else if (page === 'papertrade') {
+      paperNode.textContent = 'Loading paper trading…';
+      await showPaper(version);
+    } else {
+      paperHistoryNode.textContent = 'Loading paper sessions…';
+      await showPaperHistory(version);
+    }
+  } catch (error) { if (viewVersion === version) message(error.message, true); }
+}
+
+function sessionDetail(session) {
+  if (!session) return '<p>No session recorded today.</p>';
+  const rows = session.trades.map(trade => [esc(trade.symbol), esc(trade.side), esc(trade.entryTime),
+    money(trade.entryPrice), esc(trade.exitTime), money(trade.exitPrice), trade.qty, money(trade.netPnl), esc(trade.exitReason)]);
+  const positions = session.positions.map(trade =>
+    [esc(trade.symbol), esc(trade.side), esc(trade.entryTime), money(trade.entryPrice), trade.qty, money(trade.slPrice), money(trade.target)]);
+  return `<p>${esc(session.status)} · ${session.summary.trades} closed · ${money(session.summary.net)} net P&L</p>
+    ${positions.length ? '<h3>Open positions</h3>' + table(['Stock','Side','Entry time','Entry','Shares','Stop','Target'], positions) : ''}
+    ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Net P&L','Exit reason'], rows)}`;
+}
+
+async function showPaper(version = viewVersion) {
+  const data = await api(`paper?preset=${preset}`);
+  if (version !== viewVersion) return;
+  let form = paperNode.querySelector('form');
+  const selected = new Set(form ? [...form.querySelectorAll('input:checked')].map(field => field.value) :
+    data.config?.stocks || options.paperStocks);
+  paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
+    <p>Trader checks completed Upstox candles on the server and simulates entry at the next strategy candle’s open. Positions use equal stock allocations with up to 5× simulated exposure. Session results are saved even when this page is closed.</p>
+    ${!data.tokenSaved ? '<p>Refresh the shared Upstox market-data token in Trader to start a session.</p>' : ''}
+    ${!data.enabled ? `<form><details class="stock-box"><summary>Choose Nifty 50 stocks</summary><div class="stocks">
+      ${options.paperStocks.map(stock => `<label class="checkbox"><input type="checkbox" value="${esc(stock)}"
+      ${selected.has(stock) ? 'checked' : ''}>${esc(stock)}</label>`).join('')}</div></details>
+      <button class="primary" type="submit" ${!data.tokenSaved || !options.paperStocks.length || data.session ? 'disabled' : ''}>Enable paper trading</button>
+      ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
+      : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
+      <button type="button" data-paper-stop>Stop new entries</button>`}
+    <h3>Today · ${esc(data.day)} IST</h3>${sessionDetail(data.session)}`;
+  clearTimeout(paperTimer);
+  if (data.enabled || data.session?.status === 'running') {
+    paperTimer = setTimeout(() => showPaper(version).catch(error => {
+      if (version === viewVersion) message(error.message, true);
+    }), 15000);
+  }
+}
+
+async function showPaperHistory(version = viewVersion) {
+  const data = await api(`paper/history?preset=${preset}&offset=${paperOffset}`);
+  if (version !== viewVersion) return;
+  paperHistoryNode.innerHTML = `<h2>Papertrade history</h2>${data.runs.map(session =>
+    `<details><summary>${esc(session.day)} · ${esc(session.status)} · ${money(session.summary.net)}</summary>${sessionDetail(session)}</details>`
+  ).join('') || '<p>No paper sessions recorded for this strategy.</p>'}
+  ${data.total > 20 ? pagination(paperOffset, 20, data.total, 'paper') : ''}`;
+}
+
+paperNode.addEventListener('submit', async event => {
+  event.preventDefault();
+  const stocks = [...event.target.querySelectorAll('input:checked')].map(field => field.value);
+  if (!stocks.length) return message('Select at least one stock.', true);
+  const version = viewVersion;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    await api('paper/start', {preset, stocks});
+    if (version === viewVersion) { message('Paper trading enabled.'); await showPaper(version); }
+  } catch (error) { if (version === viewVersion) message(error.message, true); }
+  finally { button.disabled = false; }
+});
+paperNode.addEventListener('click', async event => {
+  if (!event.target.hasAttribute('data-paper-stop')) return;
+  const version = viewVersion;
+  event.target.disabled = true;
+  try {
+    await api('paper/stop', {preset});
+    if (version === viewVersion) { message('New paper entries disabled.'); await showPaper(version); }
+  } catch (error) { if (version === viewVersion) message(error.message, true); }
+  finally { event.target.disabled = false; }
+});
+paperHistoryNode.addEventListener('click', event => {
+  if (event.target.dataset.paperOffset === undefined) return;
+  paperOffset = Number(event.target.dataset.paperOffset);
+  showPaperHistory().catch(error => message(error.message, true));
+});
+
+async function showHistory(version = viewVersion) {
+  const result = await api(`runs?preset=${encodeURIComponent(preset)}&offset=${historyOffset}`);
+  if (viewVersion !== version) return;
+  const rows = result.runs.map(run => {
+    const config = run.config;
+    const start = new Date(run.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
+    const detail = `${config.fromDate} to ${config.toDate} · ${config.stocks.length} stocks · ${config.timeframeMins} min`;
+    const summary = run.summary ? `${fmt.format(run.summary.trades)} trades · ${money(run.summary.net)} net` :
+      (run.error || `${run.completed} / ${config.stocks.length} stocks`);
+    return `<div class="history-row"><div><strong>${esc(start)} IST</strong><p>${esc(detail)}</p><p>${esc(summary)}</p></div>
+      ${run.status === 'complete' ? `<div class="actions"><button data-report="${run.id}">View report</button>
+        <button data-restore="${run.id}">Load settings</button></div>` : esc(run.status)}</div>`;
+  });
+  historyNode.innerHTML = rows.join('') || '<p>Run a backtest to begin this preset’s history.</p>';
+  if (result.total > 20) historyNode.insertAdjacentHTML('beforeend',
+    pagination(historyOffset,20,result.total,'history'));
+}
+
+function pagination(offset, size, total, kind) {
+  return `<div class="actions"><button data-${kind}-offset="${Math.max(0, offset-size)}" ${offset===0?'disabled':''}>Previous</button>
+    <span>${offset+1}–${Math.min(total,offset+size)} / ${total}</span>
+    <button data-${kind}-offset="${offset+size}" ${offset+size>=total?'disabled':''}>Next</button></div>`;
+}
+
+function chart(canvas, points) {
+  const context = canvas.getContext('2d');
+  const width = canvas.width;
+  const height = canvas.height;
+  const minimum = Math.min(...points);
+  const maximum = Math.max(...points);
+  const span = maximum - minimum || 1;
+  const x = i => 8 + i * (width - 16) / Math.max(points.length - 1, 1);
+  const y = value => span === 1 && maximum === minimum ? height / 2 : height - 11 - (value - minimum) * (height - 22) / span;
+  context.strokeStyle = '#ded9cc';
+  context.beginPath();
+  context.moveTo(8,y(points[0]));
+  context.lineTo(width-8,y(points[0]));
+  context.stroke();
+  context.strokeStyle = points.at(-1) >= points[0] ? '#236348' : '#a62932';
+  context.lineWidth = 2;
+  context.beginPath();
+  points.forEach((point, i) => i ? context.lineTo(x(i),y(point)) : context.moveTo(x(i),y(point)));
+  if (points.length === 1) context.lineTo(width-8,y(points[0]));
+  context.stroke();
+}
+
+async function showReport(id, offset = 0, symbol = '') {
+  const version = viewVersion;
+  const requestVersion = ++reportVersion;
+  const result = await api(`runs/${id}/result?offset=${offset}&symbol=${encodeURIComponent(symbol)}`);
+  if (viewVersion !== version || reportVersion !== requestVersion) return;
+  reportId = id;
+  reportOffset = offset;
+  reportSymbol = symbol;
+  const m = result.summary;
+  const config = result.config;
+  const metrics = [
+    ['Net P&L',money(m.net),`${percent(m.returnPct)} return`],
+    ['Gross P&L',money(m.gross),`${money(m.charges)} charges`],
+    ['Ending equity',money(m.equity),`${money(config.capital)} at start`],
+    ['Win rate',percent(m.winRate),`${m.wins} wins · ${m.trades - m.wins} losses`],
+    ['Profit factor',fmt.format(m.profitFactor),`${money(m.averageTrade)} per trade`],
+    ['Max drawdown',percent(m.drawdown),money(m.drawdownAmount)],
+  ];
+  const metricCards = metrics.map(([label, value, detail], i) => `<div class="metric"><small>${label}</small>
+    <strong class="${i === 0 ? (m.net >= 0 ? 'positive' : 'negative') : ''}">${value}</strong>
+    <small>${detail}</small></div>`).join('');
+  const breakdown = result.stocks.map(stock => [esc(stock.symbol), fmt.format(stock.trades), percent(stock.winRate),
+    money(stock.gross), money(stock.charges), money(stock.net)]);
+  const ledger = result.trades.map(trade => [esc(trade.symbol),esc(trade.side),esc(trade.entryTime),money(trade.entryPrice),
+    esc(trade.exitTime),money(trade.exitPrice), fmt.format(trade.qty), money(trade.slPrice),
+    money(trade.charges), money(trade.netPnl),esc(trade.exitReason)]);
+  reportNode.innerHTML = `<div class="section-head"><h2>Backtest results</h2>
+    <a class="button" href="/api/intraday2/runs/${id}/trades.csv">Download trades CSV</a></div>
+    <p class="report-meta">${esc(modes[config.strategy])} · ${esc(config.fromDate)} to ${esc(config.toDate)} ·
+    ${config.stocks.length} stocks · ${config.timeframeMins} min</p>
+    <div class="metrics">${metricCards}</div><h3>Equity curve</h3>
+    <canvas class="chart" width="860" height="164" aria-label="Equity from ${money(config.capital)} to ${money(m.equity)}"></canvas>
+    <details><summary>Stock breakdown</summary>${table(['Stock','Trades','Win rate','Gross','Charges','Net P&L'],breakdown)}</details>
+    <div class="section-head ledger-head"><h3>Trade ledger</h3><label>Stock <select id="ledger-stock">
+      <option value="">All stocks</option>${config.stocks.map(stock => `<option value="${esc(stock)}" ${stock === symbol ? 'selected' : ''}>${esc(stock)}</option>`).join('')}
+    </select></label></div>
+    ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
+    ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
+    <p class="disclosure">Replay uses the simulator’s same-candle entry pricing and fee assumptions. Forward paper fills will need prices observable after the signal.</p>`;
+  reportNode.hidden = false;
+  chart(reportNode.querySelector('canvas'),result.equity);
+}
+
+function table(columns, rows) {
+  return rows.length ? `<div class="table-wrap"><table><thead><tr>${columns.map(col => `<th scope="col">${col}</th>`).join('')}
+    </tr></thead><tbody>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` :
+    '<p>No trades in this selection.</p>';
+}
+
+async function monitor(id, runPreset) {
+  let run;
+  try {
+    while (true) {
+      run = await api(`runs/${id}`);
+      if (run.status !== 'running') break;
+      message(`Testing ${presetName(runPreset, options.presets[runPreset])} · ${run.completed} / ${run.config.stocks.length} stocks`);
+      await new Promise(resolve => setTimeout(resolve, 950));
+    }
+    if (run.status !== 'complete') throw new Error(run.error || 'Backtest failed.');
+    message(`Backtest complete · ${fmt.format(run.summary.trades)} trades`);
+    if (preset === runPreset && page === 'backtest') await showReport(id);
+  } finally {
+    activeRun = null;
+    updateFields();
+    if (preset === runPreset && page === 'backtest-history') await showHistory();
+  }
+}
+
+root.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (activeRun) return;
+  const config = readSettings();
+  if (!config.stocks.length) return message('Select at least one stock.', true);
+  // Retain valid defaults for controls that do not apply to this run.
+  const seed = defaults();
+  for (const name of Object.keys(config)) {
+    if (root.elements.namedItem(name)?.disabled) config[name] = seed[name];
+  }
+  activeRun = true;
+  updateFields();
+  message('Starting local backtest…');
+  try {
+    const run = await api('runs', config);
+    await monitor(run.id, config.preset);
+  } catch (error) { message(error.message, true); }
+  finally { activeRun = null; updateFields(); }
+});
+
+root.addEventListener('change', event => {
+  if (event.target.name === 'rvolMode') {
+    const volume = root.elements.namedItem('minRvol');
+    if (event.target.value === 'opt_c1' && Number(volume.value) < 1000) volume.value = 500000;
+    if (event.target.value === 'opt_a' && Number(volume.value) > 100) volume.value = 4;
+  }
+  updateFields();
+});
+
+root.addEventListener('click', event => {
+  const command = event.target.dataset.command;
+  if (command === 'reset') renderSettings(defaults());
+  if (command === 'all' || command === 'none') {
+    for (const field of root.querySelectorAll('[name="stock"]')) field.checked = command === 'all';
+    updateFields();
+  }
+});
+
+historyNode.addEventListener('click', async event => {
+  const {report, restore, historyOffset: offset} = event.target.dataset;
+  const version = viewVersion;
+  try {
+    if (report) await showReport(report);
+    if (restore) {
+      const run = await api(`runs/${restore}`);
+      if (version === viewVersion) {
+        configDrafts.set(preset, run.config);
+        location.hash = `#${preset}/backtest`;
+      }
+    }
+    if (offset !== undefined) { historyOffset = Number(offset); await showHistory(); }
+  } catch (error) { if (version === viewVersion) message(error.message, true); }
+});
+
+reportNode.addEventListener('click', event => {
+  const offset = event.target.dataset.ledgerOffset;
+  if (offset !== undefined) showReport(reportId, Number(offset), reportSymbol).catch(error => message(error.message, true));
+});
+reportNode.addEventListener('change', event => {
+  if (event.target.id === 'ledger-stock') showReport(reportId, 0, event.target.value).catch(error => message(error.message, true));
+});
+
+api('options').then(async data => {
+  options = data;
+  document.querySelector('#coverage').textContent = `${data.stocks.length} stocks · ${data.fromDate} to ${data.toDate}`;
+  window.addEventListener('hashchange', showPreset);
+  await showPreset();
+  if (data.active) {
+    activeRun = true;
+    updateFields();
+    await monitor(data.active.id, data.active.config.preset);
+  }
+}).catch(error => {
+  message(error.message, true);
+  if (error.signIn) {
+    const link = document.createElement('a');
+    link.href = '/';
+    link.textContent = ' Open Trader workspace';
+    statusNode.append(link);
+  }
+});

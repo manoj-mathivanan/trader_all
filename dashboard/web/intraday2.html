@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intraday2 | Trader</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/intraday2.css">
+  <script defer src="/static/intraday2.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="/">trader<span>.</span></a>
+    <nav aria-label="Workspace"><a href="/">Workspace</a><a href="/intraday2" aria-current="page">Intraday2</a></nav>
+    <span class="local">Production data</span>
+  </header>
+  <main>
+    <div class="page-heading">
+      <div><h1>Intraday2</h1><p>Nifty 50 backtesting and paper trading</p></div>
+      <span id="coverage"></span>
+    </div>
+    <nav id="presets" class="presets" aria-label="Strategy presets"></nav>
+    <p id="strategy-summary"></p>
+    <nav id="strategy-pages" class="presets strategy-pages" aria-label="Strategy pages"></nav>
+    <p id="status" role="status" aria-live="polite">Loading PostgreSQL candle coverage.</p>
+    <div class="layout">
+      <form id="settings" hidden></form>
+      <section class="panel" id="report" hidden aria-label="Backtest results"></section>
+      <section class="panel" id="history-panel" hidden aria-labelledby="history-title">
+        <div class="section-head"><h2 id="history-title">Backtest history</h2></div>
+        <div id="history"></div>
+      </section>
+      <section class="panel" id="paper" hidden aria-label="Paper trading"></section>
+      <section class="panel" id="paper-history" hidden aria-label="Paper trading history"></section>
+    </div>
+  </main>
+</body>
+</html>

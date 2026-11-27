@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from core.research import accounts, identity, store
 
 router = APIRouter(prefix='/api')
-PUBLIC = {'/', '/api/auth/session', '/api/auth/login', '/api/auth/setup'}
+PUBLIC = {'/', '/intraday2', '/api/auth/session', '/api/auth/login', '/api/auth/setup'}
 REFRESH_PATHS = {
     '/api/settings', '/api/jobs/universe', '/api/jobs/ingest', '/api/jobs/universe-expansion',
     '/api/jobs/backtest-history', '/api/jobs/sectors', '/api/company/fundamentals-pull',

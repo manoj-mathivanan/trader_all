@@ -612,7 +612,8 @@ async function submitBearishScreen(form){
 function workspaceNavigation(activeNav){
   const items=[...nav,...(state.user?.is_admin?[['admin','Admin','⚙']]:[])];
   const label=items.find(([id])=>id===activeNav)?.[1]||'Home';
-  return `<details class="workspace-menu"><summary><span class="workspace-menu-label">Workspace</span><strong>${activeNav==='futures'?`<s>${esc(label)}</s>`:esc(label)}</strong><span class="workspace-chevron" aria-hidden="true">⌄</span></summary><div class="workspace-menu-links">${items.map(([id,label,icon])=>`<a class="nav-link ${id===activeNav?'active':''}" href="#${id}" ${id===activeNav?'aria-current="page"':''} ${id==='futures'?'aria-label="'+label+' — No positive automation found"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${id==='futures'?`<s>${esc(label)}</s>`:esc(label)}</a>`).join('')}</div></details>`;
+  const intraday2Tab='<a class="nav-link" href="/intraday2">Intraday2</a>';
+  return `<details class="workspace-menu"><summary><span class="workspace-menu-label">Workspace</span><strong>${activeNav==='futures'?`<s>${esc(label)}</s>`:esc(label)}</strong><span class="workspace-chevron" aria-hidden="true">⌄</span></summary><div class="workspace-menu-links">${items.map(([id,label,icon])=>`<a class="nav-link ${id===activeNav?'active':''}" href="#${id}" ${id===activeNav?'aria-current="page"':''} ${id==='futures'?'aria-label="'+label+' — No positive automation found"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${id==='futures'?`<s>${esc(label)}</s>`:esc(label)}</a>`).join('')}${intraday2Tab}</div></details>`;
 }
 document.addEventListener('pointerdown',event=>{
   const menu=$('.workspace-menu[open]');
