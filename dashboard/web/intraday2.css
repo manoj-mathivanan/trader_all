@@ -95,3 +95,10 @@ th { background: #f6f3eb; }
 #paper form { max-width: 700px; }
 #paper .primary { justify-self: start; }
 #paper-history details { border-top: 1px solid var(--line); padding-top: 12px; }
+#trade-chart-dialog {
+  width: min(960px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
+  border: 1px solid var(--line); border-radius: 12px; padding: 18px;
+  background: var(--panel); color: inherit;
+}
+#trade-chart-dialog::backdrop { background: rgb(26 26 22 / 50%); }
+#trade-chart { height: clamp(260px, 55dvh, 530px); margin: 12px 0; }

@@ -274,6 +274,52 @@ def paper_history(preset: str, offset: int = Query(0, ge=0)):
     return paper.history(preset, offset)
 
 
+@router.get('/api/intraday2/paper/upstox')
+def paper_upstox():
+    data.require_database()
+    items = data.universe()
+    if not items:
+        raise HTTPException(503, 'The production Nifty 50 universe is empty.')
+    try:
+        return paper.check_market_data(items.get('INFY') or next(iter(items.values())))
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@router.get('/api/intraday2/paper/chart')
+def paper_chart(preset: str, day: date, symbol: str = Query(min_length=1, max_length=32)):
+    data.require_database()
+    preset_info(preset)
+    base = paper.key(preset)
+    session = store.read(f'{base}/sessions/{day}')
+    if session:
+        stocks = session['config']['stocks']
+    else:
+        schedule = store.read(base, {})
+        stocks = schedule.get('config', {}).get('stocks', [])
+        if day != datetime.now(IST).date():
+            stocks = []
+    if symbol not in stocks:
+        raise HTTPException(404, 'This stock is outside the paper session.')
+    isin = (session or {}).get('instruments', {}).get(symbol) or data.universe().get(symbol, {}).get('isin')
+    bars = store.read(f'{paper.MARKET}/{isin}/{day}', []) if isin else []
+    fills = [trade for group in ('trades', 'positions') for trade in (session or {}).get(group, [])
+             if trade['symbol'] == symbol]
+    return dict(bars=bars, fills=fills)
+
+
+@router.get('/api/intraday2/runs/{run_id}/chart')
+def backtest_chart(run_id: str, day: date, symbol: str = Query(min_length=1, max_length=32)):
+    saved = result(run_id)
+    day = day.isoformat()
+    fills = [trade for trade in saved['trades'] if trade['symbol'] == symbol and trade['date'] == day]
+    if not fills:
+        raise HTTPException(404, 'This backtest has no trade for this stock and date.')
+    item = data.universe().get(symbol)
+    bars = next((bars for _, bars in data.sessions(item['isin'], day, day)), []) if item else []
+    return dict(bars=[bar for bar in bars if paper.OPEN <= bar['time'] < '15:30'], fills=fills)
+
+
 @router.get('/api/intraday2/runs/{run_id}/result')
 def report(run_id: str, offset: int = Query(0, ge=0), symbol: str = ''):
     data = result(run_id)

@@ -20,6 +20,9 @@ const configDrafts = new Map();
 let options, preset, activeRun, reportId, reportOffset, reportSymbol, historyOffset;
 let viewVersion = 0;
 let reportVersion = 0;
+let chartVersion = 0;
+let tradeChartObserver;
+let lastUpstoxCheck = '';
 
 function message(text, isError = false) {
   statusNode.textContent = text;
@@ -225,15 +228,28 @@ async function showPreset() {
   } catch (error) { if (viewVersion === version) message(error.message, true); }
 }
 
+function chartButton(symbol, day) {
+  return `<button type="button" data-chart-symbol="${esc(symbol)}" data-chart-day="${esc(day)}">${esc(symbol)}</button>`;
+}
+
 function sessionDetail(session) {
   if (!session) return '<p>No session recorded today.</p>';
-  const rows = session.trades.map(trade => [esc(trade.symbol), esc(trade.side), esc(trade.entryTime),
-    money(trade.entryPrice), esc(trade.exitTime), money(trade.exitPrice), trade.qty, money(trade.netPnl), esc(trade.exitReason)]);
+  const rows = session.trades.map(trade => [chartButton(trade.symbol, session.day), esc(trade.side), esc(trade.entryTime),
+    money(trade.entryPrice), esc(trade.exitTime), money(trade.exitPrice), trade.qty, money(trade.grossPnl),
+    money(trade.charges), money(trade.netPnl), esc(trade.exitReason)]);
   const positions = session.positions.map(trade =>
-    [esc(trade.symbol), esc(trade.side), esc(trade.entryTime), money(trade.entryPrice), trade.qty, money(trade.slPrice), money(trade.target)]);
+    [chartButton(trade.symbol, session.day), esc(trade.side), esc(trade.entryTime), money(trade.entryPrice), trade.qty, money(trade.slPrice), money(trade.target)]);
+  const equity = [session.config.capital];
+  for (const trade of session.trades) equity.push(equity.at(-1) + trade.netPnl);
   return `<p>${esc(session.status)} · ${session.summary.trades} closed · ${money(session.summary.net)} net P&L</p>
+    <div class="metrics">${[['Starting capital', session.config.capital], ['Realized equity', session.summary.equity],
+      ['Net P&L', session.summary.net], ['Charges', session.summary.charges]].map(([label, value]) =>
+      `<div class="metric"><small>${label}</small><strong>${money(value)}</strong></div>`).join('')}</div>
+    <h3>Realized equity curve</h3>
+    <canvas class="chart" width="860" height="164" aria-label="Realized equity curve" data-equity="${esc(JSON.stringify(equity))}"></canvas>
     ${positions.length ? '<h3>Open positions</h3>' + table(['Stock','Side','Entry time','Entry','Shares','Stop','Target'], positions) : ''}
-    ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Net P&L','Exit reason'], rows)}`;
+    <h3>Paper order book · Closed trades</h3>
+    ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Gross P&L','Charges','Net P&L','Exit reason'], rows)}`;
 }
 
 async function showPaper(version = viewVersion) {
@@ -242,8 +258,11 @@ async function showPaper(version = viewVersion) {
   let form = paperNode.querySelector('form');
   const selected = new Set(form ? [...form.querySelectorAll('input:checked')].map(field => field.value) :
     data.config?.stocks || options.paperStocks);
+  const selectedChart = paperNode.querySelector('[data-live-chart-stock]')?.value;
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
-    <p>Trader checks completed Upstox candles on the server and simulates entry at the next strategy candle’s open. Positions use equal stock allocations with up to 5× simulated exposure. Session results are saved even when this page is closed.</p>
+    <p>Weekdays · 9:15 AM start · 3:15 PM square-off IST. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
+    <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
+      <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
     ${!data.tokenSaved ? '<p>Refresh the shared Upstox market-data token in Trader to start a session.</p>' : ''}
     ${!data.enabled ? `<form><details class="stock-box"><summary>Choose Nifty 50 stocks</summary><div class="stocks">
       ${options.paperStocks.map(stock => `<label class="checkbox"><input type="checkbox" value="${esc(stock)}"
@@ -252,7 +271,13 @@ async function showPaper(version = viewVersion) {
       ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
       : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
       <button type="button" data-paper-stop>Stop new entries</button>`}
-    <h3>Today · ${esc(data.day)} IST</h3>${sessionDetail(data.session)}`;
+    <h3>Today · ${esc(data.day)} IST</h3>
+    ${data.config?.stocks.length ? `<div class="section-head ledger-head">
+      <label>Stock <select data-live-chart-stock>${data.config.stocks.map(stock =>
+        `<option value="${esc(stock)}" ${stock === selectedChart ? 'selected' : ''}>${esc(stock)}</option>`).join('')}</select></label>
+      <button type="button" data-live-chart-day="${esc(data.day)}">Session chart</button></div>` : ''}
+    ${sessionDetail(data.session)}`;
+  drawEquity(paperNode);
   clearTimeout(paperTimer);
   if (data.enabled || data.session?.status === 'running') {
     paperTimer = setTimeout(() => showPaper(version).catch(error => {
@@ -268,6 +293,7 @@ async function showPaperHistory(version = viewVersion) {
     `<details><summary>${esc(session.day)} · ${esc(session.status)} · ${money(session.summary.net)}</summary>${sessionDetail(session)}</details>`
   ).join('') || '<p>No paper sessions recorded for this strategy.</p>'}
   ${data.total > 20 ? pagination(paperOffset, 20, data.total, 'paper') : ''}`;
+  drawEquity(paperHistoryNode);
 }
 
 paperNode.addEventListener('submit', async event => {
@@ -284,6 +310,27 @@ paperNode.addEventListener('submit', async event => {
   finally { button.disabled = false; }
 });
 paperNode.addEventListener('click', async event => {
+  if (event.target.hasAttribute('data-check-upstox')) {
+    event.target.disabled = true;
+    lastUpstoxCheck = 'Checking the shared Upstox connection…';
+    paperNode.querySelector('[data-upstox-status]').textContent = lastUpstoxCheck;
+    try {
+      const check = await api('paper/upstox');
+      lastUpstoxCheck = `Upstox connected · ${check.symbol} · ${check.candles} candles returned`;
+    } catch (error) {
+      lastUpstoxCheck = error.message;
+    } finally {
+      event.target.disabled = false;
+      const status = paperNode.querySelector('[data-upstox-status]');
+      if (status) status.textContent = lastUpstoxCheck;
+    }
+    return;
+  }
+  if (event.target.dataset.liveChartDay) {
+    openChart(`paper/chart?preset=${preset}`, paperNode.querySelector('[data-live-chart-stock]').value,
+      event.target.dataset.liveChartDay);
+    return;
+  }
   if (!event.target.hasAttribute('data-paper-stop')) return;
   const version = viewVersion;
   event.target.disabled = true;
@@ -345,6 +392,70 @@ function chart(canvas, points) {
   context.stroke();
 }
 
+function drawEquity(panel) {
+  for (const canvas of panel.querySelectorAll('[data-equity]')) {
+    chart(canvas, JSON.parse(canvas.dataset.equity));
+  }
+}
+
+const chartDialog = document.querySelector('#trade-chart-dialog');
+const candleNode = document.querySelector('#trade-chart');
+chartDialog.addEventListener('close', () => {
+  chartVersion++;
+  tradeChartObserver?.disconnect();
+  if (typeof klinecharts !== 'undefined') klinecharts.dispose(candleNode);
+});
+
+async function openChart(path, symbol, day) {
+  const version = ++chartVersion;
+  const status = document.querySelector('#trade-chart-status');
+  const fills = document.querySelector('#trade-chart-fills');
+  document.querySelector('#trade-chart-title').textContent = `${symbol} · ${day} · 1-minute candles`;
+  candleNode.hidden = true;
+  status.textContent = 'Loading session chart.';
+  fills.textContent = '';
+  chartDialog.showModal();
+  try {
+    const data = await api(`${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams({symbol, day})}`);
+    if (version !== chartVersion || !chartDialog.open) return;
+    if (!data.bars.length) {
+      status.textContent = 'No candles are available for this session.';
+      return;
+    }
+    candleNode.hidden = false;
+    const plot = klinecharts.init(candleNode, {locale:'en-US', timezone:'Asia/Kolkata'});
+    plot.createIndicator('VOL');
+    plot.applyNewData(data.bars);
+    plot.setOffsetRightDistance(16);
+    plot.setBarSpace(Math.max(1, Math.min(12, (candleNode.clientWidth - 75) / data.bars.length)));
+    const labels = [];
+    for (const fill of data.fills) {
+      for (const [label, time, price] of [['Entry', fill.entryTime, fill.entryPrice], ['Exit', fill.exitTime, fill.exitPrice]]) {
+        if (!time) continue;
+        const stamp = time.slice(-5);
+        const bar = data.bars.find(candle => candle.time === stamp);
+        if (bar) plot.createOverlay({name:'simpleAnnotation', lock:true, points:[{timestamp:bar.timestamp, value:price}], extendData:label});
+        labels.push(`${fill.side} ${label} ${stamp} · ${money(price)}`);
+      }
+    }
+    fills.textContent = labels.join(' | ');
+    tradeChartObserver = new ResizeObserver(() => plot.resize());
+    tradeChartObserver.observe(candleNode);
+    status.textContent = 'Times in IST. Drag to pan or scroll to zoom.';
+  } catch (error) {
+    if (version === chartVersion) status.textContent = error.message;
+  }
+}
+
+for (const panel of [paperNode, paperHistoryNode, reportNode]) {
+  panel.addEventListener('click', event => {
+    const button = event.target.closest('[data-chart-symbol]');
+    if (!button) return;
+    const path = panel === reportNode ? `runs/${reportId}/chart` : `paper/chart?preset=${preset}`;
+    openChart(path, button.dataset.chartSymbol, button.dataset.chartDay);
+  });
+}
+
 async function showReport(id, offset = 0, symbol = '') {
   const version = viewVersion;
   const requestVersion = ++reportVersion;
@@ -368,7 +479,7 @@ async function showReport(id, offset = 0, symbol = '') {
     <small>${detail}</small></div>`).join('');
   const breakdown = result.stocks.map(stock => [esc(stock.symbol), fmt.format(stock.trades), percent(stock.winRate),
     money(stock.gross), money(stock.charges), money(stock.net)]);
-  const ledger = result.trades.map(trade => [esc(trade.symbol),esc(trade.side),esc(trade.entryTime),money(trade.entryPrice),
+  const ledger = result.trades.map(trade => [chartButton(trade.symbol, trade.date),esc(trade.side),esc(trade.entryTime),money(trade.entryPrice),
     esc(trade.exitTime),money(trade.exitPrice), fmt.format(trade.qty), money(trade.slPrice),
     money(trade.charges), money(trade.netPnl),esc(trade.exitReason)]);
   reportNode.innerHTML = `<div class="section-head"><h2>Backtest results</h2>

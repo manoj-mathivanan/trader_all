@@ -6,6 +6,7 @@
   <title>Intraday2 | Trader</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/intraday2.css">
+  <script defer src="/static/vendor/klinecharts.min.js"></script>
   <script defer src="/static/intraday2.js"></script>
 </head>
 <body>
@@ -34,5 +35,13 @@
       <section class="panel" id="paper-history" hidden aria-label="Paper trading history"></section>
     </div>
   </main>
+  <dialog id="trade-chart-dialog" aria-labelledby="trade-chart-title">
+    <div class="section-head"><h2 id="trade-chart-title">Session chart</h2>
+      <form method="dialog"><button>Close</button></form>
+    </div>
+    <p id="trade-chart-status" role="status"></p>
+    <div id="trade-chart" hidden></div>
+    <p id="trade-chart-fills"></p>
+  </dialog>
 </body>
 </html>

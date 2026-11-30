@@ -13,6 +13,11 @@ from core.research.intraday_data import IST, cache_key, normalize
 
 ROOT = 'live/intraday2/paper'
 MARKET = 'intraday2_market'
+OPEN = '09:15'
+SQUARE_OFF = '15:15'
+AFTER_SQUARE_OFF = '15:16'
+OPEN_MINUTE = 555
+SQUARE_OFF_MINUTE = 915
 logger = logging.getLogger(__name__)
 
 
@@ -59,30 +64,39 @@ def disable(preset):
     return state(preset)
 
 
-def fetch_current(item, clock, token):
+def provider_candles(client, item, token):
+    url = f"https://api.upstox.com/v3/historical-candle/intraday/{quote(item['key'], safe='')}/minutes/1"
+    payload = upstox.get(client, url, headers={'Authorization': 'Bearer ' + token,
+                                              'Accept': 'application/json'}).json()
+    if payload.get('status') != 'success' or not isinstance(payload.get('data', {}).get('candles'), list):
+        raise ValueError('Upstox returned an invalid intraday candle response.')
+    return payload['data']['candles']
+
+
+def check_market_data(item):
+    with httpx.Client(timeout=5) as client:
+        candles = provider_candles(client, item, store.token())
+    return dict(symbol=item['symbol'], candles=len(candles), checkedAt=store.now())
+
+
+def fetch_current(item, clock, token, client):
     day = clock.date().isoformat()
     minute = clock.strftime('%H:%M')
     name = f"{MARKET}/{item['isin']}/{day}"
     previous = store.read(name, [])
     if len(previous) == 375:
         return previous
-    url = f"https://api.upstox.com/v3/historical-candle/intraday/{quote(item['key'], safe='')}/minutes/1"
     try:
-        with httpx.Client(timeout=8) as client:
-            payload = upstox.get(client, url, headers={'Authorization': 'Bearer ' + token,
-                                                      'Accept': 'application/json'}).json()
-        if payload.get('status') != 'success':
-            return previous
-        raw = [row for row in payload['data']['candles']
+        raw = [row for row in provider_candles(client, item, token)
                if datetime.fromisoformat(row[0]).astimezone(IST).date() == clock.date()]
-        bars = {bar['time']: bar for bar in normalize(raw, day, 1) if '09:15' <= bar['time'] < min(minute, '15:30')}
-    except (httpx.HTTPError, ValueError, TypeError, KeyError):
-        logger.warning('Intraday2 paper market candles are unavailable for %s', item['symbol'])
+        bars = {bar['time']: bar for bar in normalize(raw, day, 1) if OPEN <= bar['time'] < '15:30'}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
+        logger.warning('Intraday2 candles unavailable for %s: %s', item['symbol'], exc)
         return previous
     appended = list(previous)
-    for index in range(555 + len(previous), 930):
+    for index in range(OPEN_MINUTE + len(previous), 930):
         stamp = f'{index // 60:02d}:{index % 60:02d}'
-        if stamp not in bars:
+        if stamp >= minute or stamp not in bars:
             break
         appended.append(bars[stamp])
     if len(appended) > len(previous):
@@ -93,6 +107,11 @@ def fetch_current(item, clock, token):
                 if not store.exists(historical):
                     store.write(historical, dict(instrument=item, interval_minutes=1, bars=appended,
                                                   source='Upstox intraday V3', fetched_at=store.now()))
+    if minute == SQUARE_OFF and len(appended) == SQUARE_OFF_MINUTE - OPEN_MINUTE and SQUARE_OFF in bars:
+        # The opening price is observable before this minute's OHLCV is final.
+        # Give the simulator that price for exits only and persist completed candles above.
+        bar = bars[SQUARE_OFF]
+        return [*appended, dict(bar, high=bar['open'], low=bar['open'], close=bar['open'], volume=0)]
     return appended
 
 
@@ -120,28 +139,31 @@ def warmup(isin, symbol, day):
 def minute_at(when, day):
     stamp = datetime.fromisoformat(when).astimezone(IST)
     if stamp.date().isoformat() != day:
-        return 555
+        return OPEN_MINUTE
     return stamp.hour * 60 + stamp.minute + bool(stamp.second or stamp.microsecond)
 
 
-def tick(preset, schedule, clock, token, market):
+def tick(preset, schedule, clock, token, market, client):
     base = key(preset)
     day = clock.date().isoformat()
     session_name = f'{base}/sessions/{day}'
     old = store.read(session_name)
-    if not schedule['enabled'] and (not old or old['status'] == 'complete'):
+    complete = old and old['status'] == 'complete'
+    if (complete and clock.strftime('%H:%M') != AFTER_SQUARE_OFF) or (not schedule['enabled'] and not old):
         return
     items = schedule['items']
     stocks = schedule['config']['stocks']
     missing = [(symbol, items[symbol]) for symbol in stocks if items[symbol]['isin'] not in market]
     if missing:
         with ThreadPoolExecutor(max_workers=4) as pool:
-            bars = pool.map(lambda item: fetch_current(item, clock, token), (item for _, item in missing))
+            bars = pool.map(lambda item: fetch_current(item, clock, token, client), (item for _, item in missing))
             for (_, item), values in zip(missing, bars):
                 market[item['isin']] = values
+    if complete:
+        return
     current = {symbol: market[items[symbol]['isin']] for symbol in stocks}
     count = min(map(len, current.values()))
-    if not count or old and (old['status'] == 'complete' or count <= old['candleCount']):
+    if not count or old and count <= old['candleCount']:
         return
     interval = schedule['config']['timeframeMins']
     if interval > 1 and count % interval not in (0, 1):
@@ -151,17 +173,18 @@ def tick(preset, schedule, clock, token, market):
     # A restart can replay recorded fills and exits. A new entry requires an
     # open that was observed promptly rather than one backfilled after a gap.
     entry_minutes = list(old['config'].get('paperEntryMinutes', [])) if old else []
-    opened = 555 + (count - 1) // interval * interval
+    opened = OPEN_MINUTE + (count - 1) // interval * interval
     current_minute = clock.hour * 60 + clock.minute
-    if opened < 915 and 1 <= current_minute - opened <= 2 and opened not in entry_minutes:
+    if opened < SQUARE_OFF_MINUTE and 1 <= current_minute - opened <= 2 and opened not in entry_minutes:
         entry_minutes.append(opened)
     config = dict(schedule['config'], preset=preset, fromDate=day, toDate=day, paper=True,
                   paperEntryMinutes=entry_minutes, paperStart=minute_at(schedule['enabledAt'], day),
-                  paperStop=minute_at(schedule['disabledAt'], day) if not schedule['enabled'] else 915)
+                  paperStop=minute_at(schedule['disabledAt'], day) if not schedule['enabled'] else SQUARE_OFF_MINUTE)
     result = intraday2_runner.invoke(config, (
         (symbol, warmup(items[symbol]['isin'], symbol, day) + current[symbol][:count]) for symbol in stocks))
-    complete = count >= 361 and not result['positions']
+    complete = count > SQUARE_OFF_MINUTE - OPEN_MINUTE and not result['positions']
     record = dict(result, day=day, candleCount=count, updatedAt=store.now(),
+                  instruments={symbol: item['isin'] for symbol, item in items.items()},
                   status='complete' if complete else 'running')
     with store.LOCK:
         latest = store.read(base)
@@ -172,7 +195,7 @@ def tick(preset, schedule, clock, token, market):
             store.write(base + '/days', [day, *store.read(base + '/days', [])])
 
 
-def statuses(presets, clock, market, stop):
+def statuses(presets, clock, market, stop, client):
     users = [user for user in accounts.users() if user['enabled']] if accounts.enabled() else [None]
     for user in users:
         with identity.scope(user):
@@ -189,14 +212,14 @@ def statuses(presets, clock, market, stop):
                     old = store.read(previous)
                     if old['status'] == 'running':
                         store.write(previous, dict(old, status='incomplete'))
-                if not ('09:16' <= clock.strftime('%H:%M') <= '15:35' and clock.weekday() < 5):
+                if not (OPEN <= clock.strftime('%H:%M') <= '15:35' and clock.weekday() < 5):
                     continue
                 current = store.read(f'{key(preset)}/sessions/{today}') or {}
-                if not saved['enabled'] and (not current or current['status'] == 'complete'):
+                if not saved['enabled'] and not current:
                     continue
                 try:
                     token = store.token()
-                    tick(preset, saved, clock, token, market)
+                    tick(preset, saved, clock, token, market, client)
                 except Exception:
                     logger.exception('Intraday2 paper session could not update')
 
@@ -205,14 +228,16 @@ def schedule(presets):
     stop = Event()
 
     def loop():
-        last_minute = None
+        last_poll = None
         while not stop.is_set():
             clock = datetime.now(IST)
             minute = clock.replace(second=0, microsecond=0)
-            if minute != last_minute:
-                last_minute = minute
+            poll = (minute, clock.strftime('%H:%M') == SQUARE_OFF and clock.second >= 30)
+            if poll != last_poll:
+                last_poll = poll
                 try:
-                    statuses(presets, clock, {}, stop)
+                    with httpx.Client(timeout=5, limits=httpx.Limits(max_connections=8)) as client:
+                        statuses(presets, clock, {}, stop, client)
                 except Exception:
                     logger.exception('Intraday2 paper scheduler could not update')
             stop.wait(5)
