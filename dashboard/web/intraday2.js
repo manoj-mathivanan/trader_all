@@ -39,6 +39,9 @@ async function api(path, body) {
       error.signIn = true;
       throw error;
     }
+    if (response.status === 404 && path === 'options') {
+      throw new Error('Intraday2 is awaiting deployment on the production Trader server.');
+    }
     throw new Error(detail || 'The production service could not complete the request.');
   }
   return json;
@@ -473,6 +476,10 @@ reportNode.addEventListener('change', event => {
 });
 
 api('options').then(async data => {
+  if (!Array.isArray(data.stocks) || !Array.isArray(data.paperStocks) || !data.coverage ||
+      !data.presets || !Object.values(data.presets).every(preset => preset?.name && preset.settings)) {
+    throw new Error('This Trader server is running an earlier Intraday2 API. Restart your local Trader server with start.ps1. Intraday2 also requires the production release.');
+  }
   options = data;
   document.querySelector('#coverage').textContent = `${data.stocks.length} stocks · ${data.fromDate} to ${data.toDate}`;
   window.addEventListener('hashchange', showPreset);
