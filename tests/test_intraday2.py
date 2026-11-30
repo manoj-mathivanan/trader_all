@@ -50,6 +50,20 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(completed[-1]['close'], 101)
         write.assert_called_once_with(f'{paper.MARKET}/{item["isin"]}/{day}', completed)
 
+    @patch.object(paper.store, 'read', return_value={'status': 'complete'})
+    @patch.object(paper, 'fetch_current', return_value=[])
+    @patch.object(paper.intraday2_runner, 'invoke')
+    def test_completed_session_archives_candles_at_market_close_without_replaying_orders(self, invoke, fetch, _read):
+        item = {'symbol': 'INFY', 'isin': 'INE009A01021'}
+        schedule = {'enabled': True, 'items': {'INFY': item}, 'config': {'stocks': ['INFY']}}
+        clock = datetime(2026, 11, 30, 15, 29, tzinfo=IST)
+        paper.tick('orb-8-2', schedule, clock, 'test', {}, None)
+        fetch.assert_not_called()
+        clock = clock.replace(minute=30)
+        paper.tick('orb-8-2', schedule, clock, 'test', {}, None)
+        fetch.assert_called_once_with(item, clock, 'test', None)
+        invoke.assert_not_called()
+
     def test_local_page_forwards_reads_and_writes_to_production(self):
         calls = []
 

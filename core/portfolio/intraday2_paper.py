@@ -16,6 +16,7 @@ MARKET = 'intraday2_market'
 OPEN = '09:15'
 SQUARE_OFF = '15:15'
 AFTER_SQUARE_OFF = '15:16'
+MARKET_CLOSE = '15:30'
 OPEN_MINUTE = 555
 SQUARE_OFF_MINUTE = 915
 logger = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ def fetch_current(item, clock, token, client):
     try:
         raw = [row for row in provider_candles(client, item, token)
                if datetime.fromisoformat(row[0]).astimezone(IST).date() == clock.date()]
-        bars = {bar['time']: bar for bar in normalize(raw, day, 1) if OPEN <= bar['time'] < '15:30'}
+        bars = {bar['time']: bar for bar in normalize(raw, day, 1) if OPEN <= bar['time'] < MARKET_CLOSE}
     except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError) as exc:
         logger.warning('Intraday2 candles unavailable for %s: %s', item['symbol'], exc)
         return previous
@@ -125,7 +126,7 @@ def warmup(isin, symbol, day):
     session = datetime.fromisoformat(day).date()
     rows = intraday2_data.sessions(isin, (session - timedelta(days=45)).isoformat(),
                                    (session - timedelta(days=1)).isoformat())[-12:]
-    bars = [bar for _, values in rows for bar in values if '09:15' <= bar['time'] < '15:30']
+    bars = [bar for _, values in rows for bar in values if OPEN <= bar['time'] < MARKET_CLOSE]
     if not bars:
         raise ValueError(f"Missing PostgreSQL warm-up candles for {symbol}.")
     with store.LOCK:
@@ -149,7 +150,9 @@ def tick(preset, schedule, clock, token, market, client):
     session_name = f'{base}/sessions/{day}'
     old = store.read(session_name)
     complete = old and old['status'] == 'complete'
-    if (complete and clock.strftime('%H:%M') != AFTER_SQUARE_OFF) or (not schedule['enabled'] and not old):
+    minute = clock.strftime('%H:%M')
+    archive_candles = minute == AFTER_SQUARE_OFF or minute >= MARKET_CLOSE
+    if (complete and not archive_candles) or (not schedule['enabled'] and not old):
         return
     items = schedule['items']
     stocks = schedule['config']['stocks']
