@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 from core.research import identity, store
-from dashboard.api.intraday2 import INDEX, PRESETS, RUNS
+from dashboard.api.intraday2 import INDEX, PRESETS, RUNS, Settings
 
 
 def migrate(source, username):
@@ -25,7 +25,7 @@ def migrate(source, username):
             if status.get('status') != 'complete':
                 continue
             preset = status['config']['preset']
-            if preset not in PRESETS or status['config']['strategy'] != 'orb_supertrend':
+            if preset not in PRESETS or status['config']['strategy'] != Settings(**PRESETS[preset]['settings']).strategy:
                 continue
             report = json.loads(path.with_name('result.json').read_text(encoding='utf-8'))
             if status['id'] != run_id or status['config'] != report['config'] or status['summary'] != report['summary']:

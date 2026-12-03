@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const {executeSingleSymbolBacktest} = require('../core/research/intraday2_engine.cjs');
 
 const prior = {date:'2026-11-25', time:'15:15', mins:915, open:100, high:102, low:97, close:100};
@@ -35,4 +37,57 @@ assert.equal(closed.exitPrice,98);
 const [squareOff] = run([...candles, bar('15:15',915,108.4,108.4,108.4,108.4)], {paperCutoff:916});
 assert.equal(squareOff.exitPrice,108.4);
 assert.match(squareOff.exitReason,/Square-Off/);
+
+const signalBar = {...candles[2], emaFast:104, emaSlow:102, haBull:true, rsi:55, sarDir:1};
+const entryBar = bar('09:45',585,108,108,108,108);
+const previousBar = {...candles[1], sarDir:-1};
+const assertLevels = ([trade], target, stop) => {
+  assert.equal(trade.entryPrice,108);
+  assert.ok(Math.abs(trade.target - target) < 1e-9);
+  assert.ok(Math.abs(trade.slPrice - stop) < 1e-9);
+};
+assertLevels(run([prior, previousBar, signalBar, entryBar], {
+  strategy:'ema_ha', s1BuyRsiMin:50, s1BuyRsiMax:70, s1EntrySpread:.1, s1SlPct:.25, s1TargetPct:1.5,
+}), 109.62, 101.745);
+assertLevels(run([prior, previousBar, signalBar, entryBar], {
+  strategy:'sar_rsi', s3SlPct:.9, s3TargetPct:1.8,
+}), 109.944, 107.028);
+const swing = Array.from({length: 5}, (_, index) => ({...prior, mins: 840 + index * 15}));
+assertLevels(run([...swing, {...signalBar, low:99}, entryBar], {
+  strategy:'fib_zone', s4Lookback:5, s4TargetPct:2,
+}), 110.16, 97);
 console.log('Intraday2 waits for a completed signal and uses the next open, including square-off.');
+
+async function testPreviewWithOlderServer() {
+  const featured = require('../dashboard/web/intraday2-presets.json');
+  const nodes = new Map();
+  const calls = [];
+  const context = vm.createContext({
+    document: {querySelector(selector) {
+      if (!nodes.has(selector)) nodes.set(selector, {classList: {toggle() {}}, addEventListener() {}});
+      return nodes.get(selector);
+    }},
+    window: {addEventListener() {}},
+    location: {hash: '#sar-rsi/papertrade'},
+    clearTimeout,
+    async fetch(url) {
+      calls.push(url);
+      const payload = url.startsWith('/static/') ? featured : {
+        stocks: [], paperStocks: [], coverage: {},
+        presets: {'orb-7-1': {name: 'Quick Range Breakout', settings: {strategy: 'orb_supertrend'}}},
+      };
+      return {ok: true, json: async () => payload};
+    },
+  });
+  await vm.runInContext(fs.readFileSync('dashboard/web/intraday2.js', 'utf8'), context);
+  const navigation = nodes.get('#presets').innerHTML;
+  for (const {name} of Object.values(featured)) assert.ok(navigation.includes(name));
+  assert.doesNotMatch(navigation, /Quick Range Breakout/);
+  assert.match(nodes.get('#status').textContent, /available to preview/);
+  assert.deepEqual(calls, ['/api/intraday2/options', '/static/intraday2-presets.json']);
+}
+
+testPreviewWithOlderServer().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

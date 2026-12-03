@@ -299,6 +299,17 @@ function computeEntryPrice(bar, config) {
   return (bar.open + bar.close + bar.low) / 3;
 }
 
+function entryLevels(signal, entryPrice) {
+  const long = signal.side === 'BUY';
+  const direction = long ? 1 : -1;
+  const anchor = signal.stopAnchor === undefined ? entryPrice :
+    long ? Math.min(signal.stopAnchor, entryPrice) : Math.max(signal.stopAnchor, entryPrice);
+  return {
+    sl: signal.stopPct === undefined ? signal.stopAnchor : anchor * (1 - direction * signal.stopPct / 100),
+    target: entryPrice * (1 + direction * signal.targetPct / 100),
+  };
+}
+
 function computeZerodhaIntradayCharges(side, qty, entryPrice, exitPrice) {
   const buyVal = side === 'BUY' ? entryPrice * qty : exitPrice * qty;
   const sellVal = side === 'BUY' ? exitPrice * qty : entryPrice * qty;
@@ -344,9 +355,9 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
           b.mins < config.paperCutoff && config.paperEntryMinutes.includes(b.mins)) {
         const long = pending.side === 'BUY';
         const entryPrice = b.open * (1 + (long ? 1 : -1) * config.slippagePct / 100);
-        if (long ? entryPrice > pending.sl : entryPrice < pending.sl) {
-          pos = {...pending, entryTime: `${b.date} ${b.time}`, entryPrice,
-            target: entryPrice * (1 + (long ? 1 : -1) * config.s2TargetPct / 100)};
+        const levels = entryLevels(pending, entryPrice);
+        if (long ? entryPrice > levels.sl : entryPrice < levels.sl) {
+          pos = {side: pending.side, entryTime: `${b.date} ${b.time}`, entryPrice, ...levels};
           tradesToday++;
         }
       }
@@ -446,11 +457,14 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
     }
 
     let signalSide = null;
-    let slPrice = 0;
-    let targetPrice = 0;
-    const rawFill = computeEntryPrice(b, config);
+    let stopAnchor;
+    let stopPct;
+    let targetPct;
 
     if (config.strategy === 'ema_ha') {
+      stopAnchor = b.emaSlow;
+      stopPct = config.s1SlPct;
+      targetPct = config.s1TargetPct;
       const spreadPct = Math.abs(b.emaFast - b.emaSlow) / b.close * 100;
       if (
         b.emaFast > b.emaSlow &&
@@ -460,8 +474,6 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         spreadPct >= config.s1EntrySpread
       ) {
         signalSide = 'BUY';
-        slPrice = Math.min(b.emaSlow, rawFill) * (1 - config.s1SlPct / 100);
-        targetPrice = rawFill * (1 + config.s1TargetPct / 100);
       } else if (
         b.emaFast < b.emaSlow &&
         b.haBear &&
@@ -470,32 +482,28 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         spreadPct >= config.s1EntrySpread
       ) {
         signalSide = 'SELL';
-        slPrice = Math.max(b.emaSlow, rawFill) * (1 + config.s1SlPct / 100);
-        targetPrice = rawFill * (1 - config.s1TargetPct / 100);
       }
     } else if (config.strategy === 'orb_supertrend') {
+      targetPct = config.s2TargetPct;
       if (Number.isFinite(orbHigh) && Number.isFinite(orbLow)) {
         if (b.close > orbHigh && b.close > b.vwap && b.stDir === 1) {
           signalSide = 'BUY';
-          slPrice = Math.min(orbLow, b.stLine);
-          targetPrice = rawFill * (1 + config.s2TargetPct / 100);
+          stopAnchor = Math.min(orbLow, b.stLine);
         } else if (b.close < orbLow && b.close < b.vwap && b.stDir === -1) {
           signalSide = 'SELL';
-          slPrice = Math.max(orbHigh, b.stLine);
-          targetPrice = rawFill * (1 - config.s2TargetPct / 100);
+          stopAnchor = Math.max(orbHigh, b.stLine);
         }
       }
     } else if (config.strategy === 'sar_rsi') {
+      stopPct = config.s3SlPct;
+      targetPct = config.s3TargetPct;
       if (b.sarDir === 1 && prev.sarDir === -1 && b.rsi > 52) {
         signalSide = 'BUY';
-        slPrice = rawFill * (1 - config.s3SlPct / 100);
-        targetPrice = rawFill * (1 + config.s3TargetPct / 100);
       } else if (b.sarDir === -1 && prev.sarDir === 1 && b.rsi < 48) {
         signalSide = 'SELL';
-        slPrice = rawFill * (1 + config.s3SlPct / 100);
-        targetPrice = rawFill * (1 - config.s3TargetPct / 100);
       }
     } else if (config.strategy === 'fib_zone') {
+      targetPct = config.s4TargetPct;
       const lb = Math.max(5, config.s4Lookback);
       const slice = bars.slice(Math.max(0, i - lb), i);
       if (slice.length >= 5) {
@@ -507,22 +515,22 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
           const fib618 = swHigh - 0.618 * diff;
           if (b.low <= fib50 && b.close >= fib618 && b.close > b.vwap) {
             signalSide = 'BUY';
-            slPrice = swLow;
-            targetPrice = rawFill * (1 + config.s4TargetPct / 100);
+            stopAnchor = swLow;
           } else if (b.high >= (swLow + 0.5 * diff) && b.close <= (swLow + 0.618 * diff) && b.close < b.vwap) {
             signalSide = 'SELL';
-            slPrice = swHigh;
-            targetPrice = rawFill * (1 - config.s4TargetPct / 100);
+            stopAnchor = swHigh;
           }
         }
       }
     }
 
     if (signalSide) {
+      const signal = {side: signalSide, stopAnchor, stopPct, targetPct};
       if (config.paper) {
-        pending = {side: signalSide, signalMinute: b.mins, sl: slPrice};
+        pending = {...signal, signalMinute: b.mins};
         continue;
       }
+      const rawFill = computeEntryPrice(b, config);
       const slipEntry = signalSide === 'BUY'
         ? rawFill * (1 + config.slippagePct / 100)
         : rawFill * (1 - config.slippagePct / 100);
@@ -530,8 +538,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         side: signalSide,
         entryTime: `${b.date} ${b.time}`,
         entryPrice: slipEntry,
-        sl: slPrice,
-        target: targetPrice
+        ...entryLevels(signal, rawFill),
       };
       tradesToday++;
     }

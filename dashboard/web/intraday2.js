@@ -14,7 +14,7 @@ const statusNode = document.querySelector('#status');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
   ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[char]);
 const fmt = new Intl.NumberFormat('en-IN', {maximumFractionDigits: 2});
-const money = value => '₹' + fmt.format(value);
+const money = value => 'â‚¹' + fmt.format(value);
 const percent = value => fmt.format(value) + '%';
 const configDrafts = new Map();
 let options, preset, activeRun, reportId, reportOffset, reportSymbol, historyOffset;
@@ -23,6 +23,7 @@ let reportVersion = 0;
 let chartVersion = 0;
 let tradeChartObserver;
 let lastUpstoxCheck = '';
+const pendingRelease = 'This preset is available to preview. Backtests and paper trading require the updated Trader server.';
 
 function message(text, isError = false) {
   statusNode.textContent = text;
@@ -36,7 +37,7 @@ async function api(path, body) {
   const json = await response.json().catch(() => ({}));
   if (!response.ok) {
     const detail = Array.isArray(json.detail) ? json.detail.map(item =>
-      `${item.loc?.at(-1) === 'body' ? '' : (item.loc?.at(-1) || '') + ' · '}${item.msg}`).join(' ') : json.detail;
+      `${item.loc?.at(-1) === 'body' ? '' : (item.loc?.at(-1) || '') + ' Â· '}${item.msg}`).join(' ') : json.detail;
     if (response.status === 401) {
       const error = new Error('Sign in through the Trader workspace, then reopen Intraday2.');
       error.signIn = true;
@@ -64,7 +65,12 @@ function checkField(name, value, label) {
   return `<label class="checkbox"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}>${esc(label)}</label>`;
 }
 
-const modes = {orb_supertrend: 'ORB + VWAP + Supertrend'};
+const modes = {
+  ema_ha: '9/20 EMA + Heikin-Ashi',
+  orb_supertrend: 'ORB + VWAP + Supertrend',
+  sar_rsi: 'Parabolic SAR + RSI (14)',
+  fib_zone: 'Fibonacci Golden Zone (0.500â€“0.618)',
+};
 const strategyFields = {
   ema_ha: [['s1FastEma','Fast EMA period',2,50,1], ['s1SlowEma','Slow EMA period',5,200,1],
     ['s1BuyRsiMin','Buy RSI minimum',1,99], ['s1BuyRsiMax','Buy RSI maximum',1,99],
@@ -119,7 +125,7 @@ function renderSettings(config) {
         <div id="fifo-fields" class="field wide">${numeric('fifoCount','Max FIFO stocks per day',1,50,1)}</div>
         <div id="gap-fields" class="field wide">
           ${select('gapTiming','Gap check',{entry_start:'At entry start', open_915:'At market open (09:15)'})}
-          ${select('rvolMode','Volume filter',{opt_a:'Min relative volume + gap', opt_b:'Gap × relative volume',
+          ${select('rvolMode','Volume filter',{opt_a:'Min relative volume + gap', opt_b:'Gap Ã— relative volume',
             opt_c1:'Min session volume + gap', opt_c2:'Top volume and gap', off:'Gap only'})}
           <div id="volume-field">${numeric('minRvol','Minimum volume threshold',0)}</div>
           ${checkField('rescan3m',config.rescan3m,'Rescan every 3 minutes if no stocks qualify')}
@@ -148,9 +154,9 @@ function renderSettings(config) {
       ${fields.map(args => numeric(...args)).join('')}</div>`).join('')}
     </section>
     <section class="panel"><div class="section-head"><h2>Capital and sizing</h2></div><div class="fields">
-      ${numeric('capital','Base capital (₹)',5000,1000000000)}
+      ${numeric('capital','Base capital (â‚¹)',5000,1000000000)}
       ${numeric('maxTradesPerDay','Max trades per stock/day',1,10,1)}
-      ${select('sizingMode','Sizing',{mis_5x:'5× MIS full margin',cash_1x:'1× cash equity',risk_pct:'Fixed risk per trade'},true)}
+      ${select('sizingMode','Sizing',{mis_5x:'5Ã— MIS full margin',cash_1x:'1Ã— cash equity',risk_pct:'Fixed risk per trade'},true)}
       <div id="risk-field" class="field wide">${numeric('riskPct','Risk per trade (%)',.1,20)}</div>
       <div class="field wide">${checkField('compounded',config.compounded,'Compound equity between trades')}</div>
     </div></section>
@@ -166,6 +172,7 @@ function setFieldsVisible(group, visible) {
 
 function updateFields() {
   const fields = root.elements;
+  if (!fields.namedItem('universeFilter')) return;
   const strategy = options.presets[preset].settings.strategy;
   const universe = fields.namedItem('universeFilter').value;
   const volume = fields.namedItem('rvolMode').value;
@@ -184,7 +191,8 @@ function updateFields() {
     fields[name].max = range.to;
   }
   root.querySelector('#stock-count').textContent = `${checked.length} selected`;
-  root.querySelector('[type="submit"]').disabled = Boolean(activeRun) || !checked.length;
+  root.querySelector('[type="submit"]').disabled = Boolean(activeRun) || !checked.length ||
+    !options.serverPresets.has(preset);
 }
 
 function presetName(key) {
@@ -194,7 +202,7 @@ function presetName(key) {
 async function showPreset() {
   if (preset && page === 'backtest') configDrafts.set(preset, readSettings());
   const [next, nextPage] = location.hash.slice(1).split('/');
-  preset = Object.hasOwn(options.presets, next) ? next : Object.keys(options.presets)[0];
+  preset = options.featuredPresets.includes(next) ? next : options.featuredPresets[0];
   page = Object.hasOwn(pageNames, nextPage) ? nextPage : 'backtest';
   const version = ++viewVersion;
   clearTimeout(paperTimer);
@@ -205,24 +213,30 @@ async function showPreset() {
   paperNode.hidden = page !== 'papertrade';
   paperHistoryNode.hidden = page !== 'papertrade-history';
   historyOffset = paperOffset = 0;
-  presetsNode.innerHTML = Object.keys(options.presets).map(key =>
+  presetsNode.innerHTML = options.featuredPresets.map(key =>
     `<a href="#${key}/${page}" ${key === preset ? 'aria-current="page"' : ''}>${esc(presetName(key))}</a>`).join('');
   document.querySelector('#strategy-summary').textContent = options.presets[preset].summary;
   document.querySelector('#strategy-pages').innerHTML = Object.entries(pageNames).map(([key, name]) =>
     `<a href="#${preset}/${key}" ${key === page ? 'aria-current="page"' : ''}>${name}</a>`).join('');
   if (!activeRun) message('');
   try {
+    if (!options.serverPresets.has(preset)) {
+      historyPanel.hidden = paperNode.hidden = paperHistoryNode.hidden = true;
+      if (page === 'backtest') renderSettings(configDrafts.get(preset) || defaults());
+      message(pendingRelease);
+      return;
+    }
     if (page === 'backtest') {
       renderSettings(configDrafts.get(preset) || defaults());
       if (!options.stocks.length) message('No one-minute stock history is available in PostgreSQL.');
     } else if (page === 'backtest-history') {
-      historyNode.textContent = 'Loading backtests…';
+      historyNode.textContent = 'Loading backtestsâ€¦';
       await showHistory(version);
     } else if (page === 'papertrade') {
-      paperNode.textContent = 'Loading paper trading…';
+      paperNode.textContent = 'Loading paper tradingâ€¦';
       await showPaper(version);
     } else {
-      paperHistoryNode.textContent = 'Loading paper sessions…';
+      paperHistoryNode.textContent = 'Loading paper sessionsâ€¦';
       await showPaperHistory(version);
     }
   } catch (error) { if (viewVersion === version) message(error.message, true); }
@@ -241,14 +255,14 @@ function sessionDetail(session) {
     [chartButton(trade.symbol, session.day), esc(trade.side), esc(trade.entryTime), money(trade.entryPrice), trade.qty, money(trade.slPrice), money(trade.target)]);
   const equity = [session.config.capital];
   for (const trade of session.trades) equity.push(equity.at(-1) + trade.netPnl);
-  return `<p>${esc(session.status)} · ${session.summary.trades} closed · ${money(session.summary.net)} net P&L</p>
+  return `<p>${esc(session.status)} Â· ${session.summary.trades} closed Â· ${money(session.summary.net)} net P&L</p>
     <div class="metrics">${[['Starting capital', session.config.capital], ['Realized equity', session.summary.equity],
       ['Net P&L', session.summary.net], ['Charges', session.summary.charges]].map(([label, value]) =>
       `<div class="metric"><small>${label}</small><strong>${money(value)}</strong></div>`).join('')}</div>
     <h3>Realized equity curve</h3>
     <canvas class="chart" width="860" height="164" aria-label="Realized equity curve" data-equity="${esc(JSON.stringify(equity))}"></canvas>
     ${positions.length ? '<h3>Open positions</h3>' + table(['Stock','Side','Entry time','Entry','Shares','Stop','Target'], positions) : ''}
-    <h3>Paper order book · Closed trades</h3>
+    <h3>Paper order book Â· Closed trades</h3>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Gross P&L','Charges','Net P&L','Exit reason'], rows)}`;
 }
 
@@ -260,7 +274,7 @@ async function showPaper(version = viewVersion) {
     data.config?.stocks || options.paperStocks);
   const selectedChart = paperNode.querySelector('[data-live-chart-stock]')?.value;
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
-    <p>Weekdays · 9:15 AM start · 3:15 PM square-off IST. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
+    <p>Weekdays Â· 9:15 AM start Â· 3:15 PM square-off IST. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
     ${!data.tokenSaved ? '<p>Refresh the shared Upstox market-data token in Trader to start a session.</p>' : ''}
@@ -271,7 +285,7 @@ async function showPaper(version = viewVersion) {
       ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
       : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
       <button type="button" data-paper-stop>Stop new entries</button>`}
-    <h3>Today · ${esc(data.day)} IST</h3>
+    <h3>Today Â· ${esc(data.day)} IST</h3>
     ${data.config?.stocks.length ? `<div class="section-head ledger-head">
       <label>Stock <select data-live-chart-stock>${data.config.stocks.map(stock =>
         `<option value="${esc(stock)}" ${stock === selectedChart ? 'selected' : ''}>${esc(stock)}</option>`).join('')}</select></label>
@@ -290,7 +304,7 @@ async function showPaperHistory(version = viewVersion) {
   const data = await api(`paper/history?preset=${preset}&offset=${paperOffset}`);
   if (version !== viewVersion) return;
   paperHistoryNode.innerHTML = `<h2>Papertrade history</h2>${data.runs.map(session =>
-    `<details><summary>${esc(session.day)} · ${esc(session.status)} · ${money(session.summary.net)}</summary>${sessionDetail(session)}</details>`
+    `<details><summary>${esc(session.day)} Â· ${esc(session.status)} Â· ${money(session.summary.net)}</summary>${sessionDetail(session)}</details>`
   ).join('') || '<p>No paper sessions recorded for this strategy.</p>'}
   ${data.total > 20 ? pagination(paperOffset, 20, data.total, 'paper') : ''}`;
   drawEquity(paperHistoryNode);
@@ -312,11 +326,11 @@ paperNode.addEventListener('submit', async event => {
 paperNode.addEventListener('click', async event => {
   if (event.target.hasAttribute('data-check-upstox')) {
     event.target.disabled = true;
-    lastUpstoxCheck = 'Checking the shared Upstox connection…';
+    lastUpstoxCheck = 'Checking the shared Upstox connectionâ€¦';
     paperNode.querySelector('[data-upstox-status]').textContent = lastUpstoxCheck;
     try {
       const check = await api('paper/upstox');
-      lastUpstoxCheck = `Upstox connected · ${check.symbol} · ${check.candles} candles returned`;
+      lastUpstoxCheck = `Upstox connected Â· ${check.symbol} Â· ${check.candles} candles returned`;
     } catch (error) {
       lastUpstoxCheck = error.message;
     } finally {
@@ -352,21 +366,21 @@ async function showHistory(version = viewVersion) {
   const rows = result.runs.map(run => {
     const config = run.config;
     const start = new Date(run.createdAt).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'});
-    const detail = `${config.fromDate} to ${config.toDate} · ${config.stocks.length} stocks · ${config.timeframeMins} min`;
-    const summary = run.summary ? `${fmt.format(run.summary.trades)} trades · ${money(run.summary.net)} net` :
+    const detail = `${config.fromDate} to ${config.toDate} Â· ${config.stocks.length} stocks Â· ${config.timeframeMins} min`;
+    const summary = run.summary ? `${fmt.format(run.summary.trades)} trades Â· ${money(run.summary.net)} net` :
       (run.error || `${run.completed} / ${config.stocks.length} stocks`);
     return `<div class="history-row"><div><strong>${esc(start)} IST</strong><p>${esc(detail)}</p><p>${esc(summary)}</p></div>
       ${run.status === 'complete' ? `<div class="actions"><button data-report="${run.id}">View report</button>
         <button data-restore="${run.id}">Load settings</button></div>` : esc(run.status)}</div>`;
   });
-  historyNode.innerHTML = rows.join('') || '<p>Run a backtest to begin this preset’s history.</p>';
+  historyNode.innerHTML = rows.join('') || '<p>Run a backtest to begin this presetâ€™s history.</p>';
   if (result.total > 20) historyNode.insertAdjacentHTML('beforeend',
     pagination(historyOffset,20,result.total,'history'));
 }
 
 function pagination(offset, size, total, kind) {
   return `<div class="actions"><button data-${kind}-offset="${Math.max(0, offset-size)}" ${offset===0?'disabled':''}>Previous</button>
-    <span>${offset+1}–${Math.min(total,offset+size)} / ${total}</span>
+    <span>${offset+1}â€“${Math.min(total,offset+size)} / ${total}</span>
     <button data-${kind}-offset="${offset+size}" ${offset+size>=total?'disabled':''}>Next</button></div>`;
 }
 
@@ -410,7 +424,7 @@ async function openChart(path, symbol, day) {
   const version = ++chartVersion;
   const status = document.querySelector('#trade-chart-status');
   const fills = document.querySelector('#trade-chart-fills');
-  document.querySelector('#trade-chart-title').textContent = `${symbol} · ${day} · 1-minute candles`;
+  document.querySelector('#trade-chart-title').textContent = `${symbol} Â· ${day} Â· 1-minute candles`;
   candleNode.hidden = true;
   status.textContent = 'Loading session chart.';
   fills.textContent = '';
@@ -435,7 +449,7 @@ async function openChart(path, symbol, day) {
         const stamp = time.slice(-5);
         const bar = data.bars.find(candle => candle.time === stamp);
         if (bar) plot.createOverlay({name:'simpleAnnotation', lock:true, points:[{timestamp:bar.timestamp, value:price}], extendData:label});
-        labels.push(`${fill.side} ${label} ${stamp} · ${money(price)}`);
+        labels.push(`${fill.side} ${label} ${stamp} Â· ${money(price)}`);
       }
     }
     fills.textContent = labels.join(' | ');
@@ -470,7 +484,7 @@ async function showReport(id, offset = 0, symbol = '') {
     ['Net P&L',money(m.net),`${percent(m.returnPct)} return`],
     ['Gross P&L',money(m.gross),`${money(m.charges)} charges`],
     ['Ending equity',money(m.equity),`${money(config.capital)} at start`],
-    ['Win rate',percent(m.winRate),`${m.wins} wins · ${m.trades - m.wins} losses`],
+    ['Win rate',percent(m.winRate),`${m.wins} wins Â· ${m.trades - m.wins} losses`],
     ['Profit factor',fmt.format(m.profitFactor),`${money(m.averageTrade)} per trade`],
     ['Max drawdown',percent(m.drawdown),money(m.drawdownAmount)],
   ];
@@ -484,8 +498,8 @@ async function showReport(id, offset = 0, symbol = '') {
     money(trade.charges), money(trade.netPnl),esc(trade.exitReason)]);
   reportNode.innerHTML = `<div class="section-head"><h2>Backtest results</h2>
     <a class="button" href="/api/intraday2/runs/${id}/trades.csv">Download trades CSV</a></div>
-    <p class="report-meta">${esc(modes[config.strategy])} · ${esc(config.fromDate)} to ${esc(config.toDate)} ·
-    ${config.stocks.length} stocks · ${config.timeframeMins} min</p>
+    <p class="report-meta">${esc(modes[config.strategy])} Â· ${esc(config.fromDate)} to ${esc(config.toDate)} Â·
+    ${config.stocks.length} stocks Â· ${config.timeframeMins} min</p>
     <div class="metrics">${metricCards}</div><h3>Equity curve</h3>
     <canvas class="chart" width="860" height="164" aria-label="Equity from ${money(config.capital)} to ${money(m.equity)}"></canvas>
     <details><summary>Stock breakdown</summary>${table(['Stock','Trades','Win rate','Gross','Charges','Net P&L'],breakdown)}</details>
@@ -494,7 +508,7 @@ async function showReport(id, offset = 0, symbol = '') {
     </select></label></div>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
     ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
-    <p class="disclosure">Replay uses the simulator’s same-candle entry pricing and fee assumptions. Forward paper fills will need prices observable after the signal.</p>`;
+    <p class="disclosure">Replay uses the simulatorâ€™s same-candle entry pricing and fee assumptions. Forward paper fills will need prices observable after the signal.</p>`;
   reportNode.hidden = false;
   chart(reportNode.querySelector('canvas'),result.equity);
 }
@@ -511,11 +525,11 @@ async function monitor(id, runPreset) {
     while (true) {
       run = await api(`runs/${id}`);
       if (run.status !== 'running') break;
-      message(`Testing ${presetName(runPreset, options.presets[runPreset])} · ${run.completed} / ${run.config.stocks.length} stocks`);
+      message(`Testing ${presetName(runPreset, options.presets[runPreset])} Â· ${run.completed} / ${run.config.stocks.length} stocks`);
       await new Promise(resolve => setTimeout(resolve, 950));
     }
     if (run.status !== 'complete') throw new Error(run.error || 'Backtest failed.');
-    message(`Backtest complete · ${fmt.format(run.summary.trades)} trades`);
+    message(`Backtest complete Â· ${fmt.format(run.summary.trades)} trades`);
     if (preset === runPreset && page === 'backtest') await showReport(id);
   } finally {
     activeRun = null;
@@ -526,7 +540,7 @@ async function monitor(id, runPreset) {
 
 root.addEventListener('submit', async event => {
   event.preventDefault();
-  if (activeRun) return;
+  if (activeRun || !options.serverPresets.has(preset)) return;
   const config = readSettings();
   if (!config.stocks.length) return message('Select at least one stock.', true);
   // Retain valid defaults for controls that do not apply to this run.
@@ -536,7 +550,7 @@ root.addEventListener('submit', async event => {
   }
   activeRun = true;
   updateFields();
-  message('Starting local backtest…');
+  message('Starting local backtestâ€¦');
   try {
     const run = await api('runs', config);
     await monitor(run.id, config.preset);
@@ -586,16 +600,30 @@ reportNode.addEventListener('change', event => {
   if (event.target.id === 'ledger-stock') showReport(reportId, 0, event.target.value).catch(error => message(error.message, true));
 });
 
-api('options').then(async data => {
+Promise.all([
+  api('options'),
+  fetch('/static/intraday2-presets.json', {cache: 'no-store'}).then(response => {
+    if (!response.ok) throw new Error('Could not load the Intraday2 strategy presets.');
+    return response.json();
+  }),
+]).then(async ([data, featured]) => {
   if (!Array.isArray(data.stocks) || !Array.isArray(data.paperStocks) || !data.coverage ||
       !data.presets || !Object.values(data.presets).every(preset => preset?.name && preset.settings)) {
     throw new Error('This Trader server is running an earlier Intraday2 API. Restart your local Trader server with start.ps1. Intraday2 also requires the production release.');
   }
-  options = data;
-  document.querySelector('#coverage').textContent = `${data.stocks.length} stocks · ${data.fromDate} to ${data.toDate}`;
+  const serverPresets = new Set(Object.keys(data.presets));
+  const baseSettings = Object.values(data.presets)[0]?.settings;
+  const presets = {...data.presets};
+  for (const [key, info] of Object.entries(featured)) {
+    if (!serverPresets.has(key)) {
+      presets[key] = {...info, settings: {...baseSettings, ...info.settings}};
+    }
+  }
+  options = {...data, presets, serverPresets, featuredPresets: Object.keys(featured)};
+  document.querySelector('#coverage').textContent = `${data.stocks.length} stocks Â· ${data.fromDate} to ${data.toDate}`;
   window.addEventListener('hashchange', showPreset);
   await showPreset();
-  if (data.active) {
+  if (data.active && options.featuredPresets.includes(data.active.config.preset)) {
     activeRun = true;
     updateFields();
     await monitor(data.active.id, data.active.config.preset);

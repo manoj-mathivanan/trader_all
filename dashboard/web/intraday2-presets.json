@@ -1,0 +1,22 @@
+{
+  "orb-vwap-supertrend": {
+    "name": "ORB + VWAP + Supertrend",
+    "summary": "Trades 15-minute opening-range breakouts confirmed by VWAP and Supertrend (8, 2), with a 0.7% target.",
+    "settings": { "strategy": "orb_supertrend", "stPeriod": 8, "stMult": 2, "s2TargetPct": 0.7, "capital": 100000 }
+  },
+  "ema-ha": {
+    "name": "9/20 EMA + Heikin-Ashi",
+    "summary": "Uses 9/20 EMA direction, Heikin-Ashi confirmation and RSI ranges to enter trades with a 1.5% target.",
+    "settings": { "strategy": "ema_ha", "s1TargetPct": 1.5, "capital": 100000 }
+  },
+  "sar-rsi": {
+    "name": "Parabolic SAR + RSI (14)",
+    "summary": "Trades Parabolic SAR reversals with RSI above 52 for longs or below 48 for shorts, with a 1.8% target and a 0.9% stop.",
+    "settings": { "strategy": "sar_rsi", "s3TargetPct": 1.8, "s3SlPct": 0.9, "capital": 100000 }
+  },
+  "fib-zone": {
+    "name": "Fibonacci Golden Zone (0.500–0.618)",
+    "summary": "Uses VWAP to confirm entries around the 50%–61.8% retracement zone of the prior 15 bars, with a 2% target.",
+    "settings": { "strategy": "fib_zone", "s4Lookback": 15, "s4TargetPct": 2, "capital": 100000 }
+  }
+}

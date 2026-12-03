@@ -87,11 +87,21 @@ class Intraday2Tests(unittest.TestCase):
     @patch.object(intraday2.data, 'require_database')
     @patch.object(intraday2.data, 'universe', return_value={'INFY': {'isin': 'INE009A01021'}})
     @patch.object(intraday2.data, 'coverage', return_value={'INE009A01021': ('2025-11-11', '2026-11-11')})
-    def test_options_publish_five_named_presets_and_database_coverage(self, *_):
+    def test_options_publish_only_simulator_presets(self, *_):
         values = intraday2.options()
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
-        self.assertEqual(len(values['presets']), 5)
-        self.assertNotIn('custom', values['presets'])
-        for info in values['presets'].values():
-            self.assertTrue(info['name'])
-            self.assertIn('VWAP', info['summary'])
+        presets = values['presets']
+        self.assertEqual(set(presets), {'ema-ha', 'orb-vwap-supertrend', 'sar-rsi', 'fib-zone'})
+        self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 8)
+        self.assertEqual(presets['ema-ha']['settings']['strategy'], 'ema_ha')
+        self.assertEqual(presets['sar-rsi']['settings']['s3TargetPct'], 1.8)
+        self.assertEqual(presets['fib-zone']['settings']['s4TargetPct'], 2)
+
+    @patch.object(intraday2, 'selected_items', side_effect=RuntimeError('preset validated'))
+    def test_backtest_accepts_the_named_engine_only(self, _selected):
+        request = dict(preset='sar-rsi', stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11')
+        with self.assertRaisesRegex(RuntimeError, 'preset validated'):
+            intraday2.create(intraday2.RunRequest(**request, strategy='sar_rsi'))
+        with self.assertRaises(intraday2.HTTPException) as exc:
+            intraday2.create(intraday2.RunRequest(**request, strategy='orb_supertrend'))
+        self.assertEqual(exc.exception.status_code, 422)

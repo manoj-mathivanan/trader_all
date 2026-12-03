@@ -2,6 +2,7 @@
 import csv
 from datetime import date, datetime
 import io
+import json
 import logging
 import re
 from threading import Lock, Thread
@@ -17,20 +18,7 @@ from core.research.intraday_data import IST
 from core.portfolio import intraday2_paper as paper
 
 router = APIRouter()
-PRESETS = {
-    f'orb-{period}-{index}': {
-        'name': name,
-        'summary': f'Trades opening-range breakouts confirmed by VWAP and Supertrend ({period}, {mult:g}), targeting {target:g}% per trade with ₹{capital:,} starting capital.',
-        'settings': dict(stPeriod=period, s2TargetPct=target, stMult=mult, capital=capital),
-    }
-    for index, (name, period, target, mult, capital) in enumerate([
-        ('Quick Range Breakout', 7, .7, 2, 100_000),
-        ('Tight Target Breakout', 8, .6, 2, 100_000),
-        ('Balanced Range Breakout', 9, .7, 2, 100_000),
-        ('Slow Trend Breakout', 10, .8, 2, 100_000),
-        ('Wide Target Breakout', 8, 1.7, 3, 500_000),
-    ], 1)
-}
+PRESETS = json.loads((runner.ROOT / 'dashboard/web/intraday2-presets.json').read_text(encoding='utf-8'))
 logger = logging.getLogger(__name__)
 _guard = Lock()
 _active = None
@@ -192,9 +180,9 @@ def runs(preset: str, offset: int = Query(0, ge=0)):
 @router.post('/api/intraday2/runs', status_code=202)
 def create(value: RunRequest):
     global _active
-    preset_info(value.preset)
-    if value.strategy != 'orb_supertrend':
-        raise HTTPException(422, 'Select a named opening-range strategy.')
+    info = preset_info(value.preset)
+    if value.strategy != Settings(**info['settings']).strategy:
+        raise HTTPException(422, 'The strategy engine must match the selected preset.')
     items = selected_items(value.stocks)
     history = data.coverage(items)
     if value.fromDate > value.toDate or value.toDate >= datetime.now(IST).date():
