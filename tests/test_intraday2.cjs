@@ -58,7 +58,22 @@ assertLevels(run([...swing, {...signalBar, low:99}, entryBar], {
 }), 110.16, 97);
 console.log('Intraday2 waits for a completed signal and uses the next open, including square-off.');
 
-async function testPreviewWithOlderServer() {
+// A closed first stock retains its slot; open positions must be capped too.
+const {selectPaperCandidates} = require('../core/research/intraday2_engine.cjs');
+const candidate = (symbol, time, extra = {}) => ({symbol, date: day,
+  entryTime: `${day} ${time}`, entryPrice: 100, slPrice: 98, ...extra});
+const signals = [candidate('LATE','10:15'), candidate('FIRST','09:45',{exitPrice:101}),
+  candidate('SECOND','10:00'), candidate('FIRST','10:30')];
+const fifoConfig = {universeFilter:'fifo', fifoCount:2, capital:100000,
+  sizingMode:'mis_5x', stocks:['FIRST','SECOND','LATE']};
+const accepted = selectPaperCandidates(signals, fifoConfig);
+assert.deepEqual(accepted.map(t => t.symbol), ['FIRST','SECOND','FIRST']);
+assert.ok(accepted.every(t => t.qty === 2500));
+assert.equal(selectPaperCandidates(signals, {...fifoConfig, sizingMode:'cash_1x'})[0].qty, 500);
+assert.equal(selectPaperCandidates(signals, {...fifoConfig, sizingMode:'risk_pct', riskPct:1})[0].qty, 250);
+console.log('Paper FIFO caps distinct daily stocks across closed and open trades and sizes equal slots.');
+
+async function testPreviewWithOlderServer(saved = false) {
   const featured = require('../dashboard/web/intraday2-presets.json');
   const nodes = new Map();
   const calls = [];
@@ -74,7 +89,7 @@ async function testPreviewWithOlderServer() {
       calls.push(url);
       const payload = url.startsWith('/static/') ? featured : {
         stocks: [], paperStocks: [], coverage: {},
-        presets: {'orb-7-1': {name: 'Quick Range Breakout', settings: {strategy: 'orb_supertrend'}}},
+        presets: {'orb-7-1': {name: 'Quick Range Breakout', saved, settings: {strategy: 'orb_supertrend'}}},
       };
       return {ok: true, json: async () => payload};
     },
@@ -87,7 +102,7 @@ async function testPreviewWithOlderServer() {
   assert.deepEqual(calls, ['/api/intraday2/options', '/static/intraday2-presets.json']);
 }
 
-testPreviewWithOlderServer().catch(error => {
+Promise.all([testPreviewWithOlderServer(), testPreviewWithOlderServer(true)]).catch(error => {
   console.error(error);
   process.exitCode = 1;
 });

@@ -584,6 +584,17 @@ function computeTradePositionSize(baseEquity, t, config) {
   }
 }
 
+function selectPaperCandidates(candidates, config) {
+  // Include both open and closed trades: a closed stock still owns its daily FIFO slot.
+  const ordered = [...candidates].sort((a, b) => a.entryTime.localeCompare(b.entryTime));
+  return applyFifoDailyCap(ordered, config).filter(trade => {
+    trade.qty = config.universeFilter === 'fifo'
+      ? computeTradePositionSize(config.capital, trade, config)
+      : Math.floor(config.capital / config.stocks.length * 5 / trade.entryPrice);
+    return trade.qty > 0;
+  });
+}
+
 function scoreTrades(trades, config) {
   trades.sort((a, b) => a.entryTime.localeCompare(b.entryTime));
   const selected = applyFifoDailyCap(trades, config);
@@ -643,5 +654,5 @@ function summarize(trades, capital) {
 }
 
 module.exports = {resampleBars, enrichBarsWithIndicators, buildAllowedSymbolsByDate,
-  executeSingleSymbolBacktest, scoreTrades, summarize, computeZerodhaIntradayCharges};
+  executeSingleSymbolBacktest, selectPaperCandidates, scoreTrades, summarize, computeZerodhaIntradayCharges};
 

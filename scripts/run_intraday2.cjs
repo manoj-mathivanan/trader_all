@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {resampleBars, enrichBarsWithIndicators, buildAllowedSymbolsByDate,
-  executeSingleSymbolBacktest, scoreTrades, summarize, computeZerodhaIntradayCharges} = require('../core/research/intraday2_engine.cjs');
+  executeSingleSymbolBacktest, selectPaperCandidates, scoreTrades, summarize, computeZerodhaIntradayCharges} = require('../core/research/intraday2_engine.cjs');
 
 const minutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -48,10 +48,7 @@ function run(dataset, request, output) {
     console.log(JSON.stringify({completed: index + 1}));
   }
   const positions = [];
-  const trades = config.paper ? candidates.filter(trade => {
-      const allocation = config.capital / config.stocks.length;
-      trade.qty = Math.floor(allocation * 5 / trade.entryPrice);
-      if (!trade.qty) return false;
+  const trades = config.paper ? selectPaperCandidates(candidates, config).filter(trade => {
       if (trade.exitPrice === undefined) {
         positions.push(trade);
         return false;

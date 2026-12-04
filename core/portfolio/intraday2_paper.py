@@ -198,11 +198,18 @@ def tick(preset, schedule, clock, token, market, client):
             store.write(base + '/days', [day, *store.read(base + '/days', [])])
 
 
+def saved_presets():
+    # Enumerate only this account's schedule documents, excluding sessions/history.
+    prefix = identity.private_name(ROOT + '/')
+    return [name[len(prefix):] for name in store.keys(prefix)
+            if name.startswith(prefix) and '/' not in name[len(prefix):]]
+
+
 def statuses(presets, clock, market, stop, client):
     users = [user for user in accounts.users() if user['enabled']] if accounts.enabled() else [None]
     for user in users:
         with identity.scope(user):
-            for preset in presets:
+            for preset in dict.fromkeys([*presets, *saved_presets()]):
                 if stop.is_set():
                     return
                 saved = store.read(key(preset))

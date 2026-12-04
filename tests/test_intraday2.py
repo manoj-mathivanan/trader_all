@@ -13,6 +13,39 @@ from core.research.intraday_data import IST
 
 
 class Intraday2Tests(unittest.TestCase):
+    def setUp(self):
+        keys = patch.object(paper.store, 'keys', return_value=[])
+        keys.start()
+        self.addCleanup(keys.stop)
+
+    @patch.object(paper.accounts, 'enabled', return_value=True)
+    @patch.object(paper.accounts, 'users', return_value=[{'username': 'manoj', 'enabled': True}])
+    @patch.object(paper.store, 'keys', return_value=[
+        'users/manoj/live/intraday2/paper/orb-7-1',
+        'users/manoj/live/intraday2/paper/orb-7-1/sessions/2026-12-02',
+        'users/other/live/intraday2/paper/orb-8-2'])
+    @patch.object(paper.store, 'read')
+    @patch.object(paper.store, 'token', return_value='test')
+    @patch.object(paper, 'tick')
+    def test_scheduler_resumes_removed_preset_for_its_owner(self, tick, token, read, keys, users, enabled):
+        saved = {'enabled': True}
+        read.side_effect = lambda name, default=None: saved if name == paper.key('orb-7-1') else default
+        clock = datetime.fromisoformat('2026-12-03T09:31:00').replace(tzinfo=IST)
+        paper.statuses(intraday2.PRESETS, clock, {}, Event(), None)
+        tick.assert_called_once_with('orb-7-1', saved, clock, 'test', {}, None)
+        keys.assert_called_once_with('users/manoj/live/intraday2/paper/')
+
+    @patch.object(paper, 'saved_presets', return_value=['orb-7-1'])
+    @patch.object(intraday2.store, 'read', return_value={'config': {
+        'strategy': 'orb_supertrend', 'stPeriod': 7, 's2TargetPct': .7,
+        'capital': 100000, 'stocks': ['INFY']}})
+    def test_saved_preset_remains_accessible_with_original_settings(self, read, saved):
+        info = intraday2.preset_info('orb-7-1')
+        self.assertTrue(info['saved'])
+        self.assertEqual(info['settings']['stPeriod'], 7)
+        self.assertEqual(info['settings']['s2TargetPct'], .7)
+        self.assertEqual(info['settings']['capital'], 100000)
+
     @patch.object(paper.accounts, 'enabled', return_value=False)
     @patch.object(paper.store, 'read')
     @patch.object(paper.store, 'token', return_value='test')
@@ -91,17 +124,31 @@ class Intraday2Tests(unittest.TestCase):
         values = intraday2.options()
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
         presets = values['presets']
-        self.assertEqual(set(presets), {'ema-ha', 'orb-vwap-supertrend', 'sar-rsi', 'fib-zone'})
+        self.assertEqual(set(presets), {'orb-vwap-supertrend', 'orb-fifo'})
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 8)
-        self.assertEqual(presets['ema-ha']['settings']['strategy'], 'ema_ha')
-        self.assertEqual(presets['sar-rsi']['settings']['s3TargetPct'], 1.8)
-        self.assertEqual(presets['fib-zone']['settings']['s4TargetPct'], 2)
+        self.assertEqual(presets['orb-vwap-supertrend']['settings']['universeFilter'], 'top2_gap')
+        self.assertEqual(presets['orb-fifo']['settings']['universeFilter'], 'fifo')
+        self.assertEqual(presets['orb-fifo']['settings']['fifoCount'], 4)
+        self.assertTrue(all(p['settings']['strategy'] == 'orb_supertrend' for p in presets.values()))
+
+    def test_retired_presets_cannot_start_new_sessions(self):
+        for preset in ('ema-ha', 'sar-rsi', 'fib-zone'):
+            with self.assertRaises(intraday2.HTTPException):
+                intraday2.active_preset(preset)
+
+    def test_selection_rule_cannot_bypass_preset(self):
+        for preset, selection in [('orb-fifo','top2_gap'), ('orb-vwap-supertrend','fifo'),
+                                  ('orb-vwap-supertrend','all')]:
+            with self.assertRaises(intraday2.HTTPException) as exc:
+                intraday2.create(intraday2.RunRequest(preset=preset, universeFilter=selection,
+                    stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11'))
+            self.assertEqual(exc.exception.status_code, 422)
 
     @patch.object(intraday2, 'selected_items', side_effect=RuntimeError('preset validated'))
     def test_backtest_accepts_the_named_engine_only(self, _selected):
-        request = dict(preset='sar-rsi', stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11')
+        request = dict(preset='orb-fifo', stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11')
         with self.assertRaisesRegex(RuntimeError, 'preset validated'):
-            intraday2.create(intraday2.RunRequest(**request, strategy='sar_rsi'))
+            intraday2.create(intraday2.RunRequest(**request, strategy='orb_supertrend', universeFilter='fifo'))
         with self.assertRaises(intraday2.HTTPException) as exc:
-            intraday2.create(intraday2.RunRequest(**request, strategy='orb_supertrend'))
+            intraday2.create(intraday2.RunRequest(**request, strategy='ema_ha', universeFilter='fifo'))
         self.assertEqual(exc.exception.status_code, 422)

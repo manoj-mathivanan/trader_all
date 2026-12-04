@@ -65,22 +65,10 @@ function checkField(name, value, label) {
   return `<label class="checkbox"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}>${esc(label)}</label>`;
 }
 
-const modes = {
-  ema_ha: '9/20 EMA + Heikin-Ashi',
-  orb_supertrend: 'ORB + VWAP + Supertrend',
-  sar_rsi: 'Parabolic SAR + RSI (14)',
-  fib_zone: 'Fibonacci Golden Zone (0.500â€“0.618)',
-};
+const modes = {orb_supertrend: 'ORB + VWAP + Supertrend'};
 const strategyFields = {
-  ema_ha: [['s1FastEma','Fast EMA period',2,50,1], ['s1SlowEma','Slow EMA period',5,200,1],
-    ['s1BuyRsiMin','Buy RSI minimum',1,99], ['s1BuyRsiMax','Buy RSI maximum',1,99],
-    ['s1SellRsiMin','Sell RSI minimum',1,99], ['s1SellRsiMax','Sell RSI maximum',1,99],
-    ['s1EntrySpread','Entry spread (%)',0], ['s1SlPct','EMA spread stop (%)',.05], ['s1TargetPct','Target (%)',.1]],
   orb_supertrend: [['orbMins','ORB window (min)',5,60,1], ['s2TargetPct','Target (%)',.1],
-    ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]],
-  sar_rsi: [['s3SarStep','SAR step',.01], ['s3SarMax','SAR max',.05],
-    ['s3TargetPct','Target (%)',.1], ['s3SlPct','Stop loss (%)',.1]],
-  fib_zone: [['s4Lookback','Swing lookback (bars)',5,60,1], ['s4TargetPct','Target (%)',.1]]
+    ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]]
 };
 
 function readSettings() {
@@ -120,8 +108,9 @@ function renderSettings(config) {
     <section class="panel">
       <div class="section-head"><h2>Universe and scanner</h2><span id="stock-count"></span></div>
       <div class="fields">
-        ${select('universeFilter','Selection rule', {all:'All selected stocks', top1_gap:'Top 1 gap up & down',
-          top2_gap:'Top 2 gap up & down', top5_gap:'Top 5 gap up & down', fifo:'FIFO with equal capital slots'}, true)}
+        ${select('universeFilter','Automated stock selection', preset === 'orb-fifo'
+          ? {fifo:'First qualifying ORB signals (FIFO)'}
+          : {top1_gap:'Top 1 gap up & down', top2_gap:'Top 2 gap up & down', top5_gap:'Top 5 gap up & down'}, true)}
         <div id="fifo-fields" class="field wide">${numeric('fifoCount','Max FIFO stocks per day',1,50,1)}</div>
         <div id="gap-fields" class="field wide">
           ${select('gapTiming','Gap check',{entry_start:'At entry start', open_915:'At market open (09:15)'})}
@@ -274,14 +263,14 @@ async function showPaper(version = viewVersion) {
     data.config?.stocks || options.paperStocks);
   const selectedChart = paperNode.querySelector('[data-live-chart-stock]')?.value;
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
-    <p>Weekdays Â· 9:15 AM start Â· 3:15 PM square-off IST. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
+    <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
     ${!data.tokenSaved ? '<p>Refresh the shared Upstox market-data token in Trader to start a session.</p>' : ''}
     ${!data.enabled ? `<form><details class="stock-box"><summary>Choose Nifty 50 stocks</summary><div class="stocks">
       ${options.paperStocks.map(stock => `<label class="checkbox"><input type="checkbox" value="${esc(stock)}"
       ${selected.has(stock) ? 'checked' : ''}>${esc(stock)}</label>`).join('')}</div></details>
-      <button class="primary" type="submit" ${!data.tokenSaved || !options.paperStocks.length || data.session ? 'disabled' : ''}>Enable paper trading</button>
+      <button class="primary" type="submit" ${!data.tokenSaved || !options.paperStocks.length || data.session ? 'disabled' : ''}>Enable daily auto-start</button>
       ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
       : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
       <button type="button" data-paper-stop>Stop new entries</button>`}

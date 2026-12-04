@@ -93,9 +93,34 @@ class PaperRequest(BaseModel):
     stocks: list[str] = Field(min_length=1, max_length=50)
 
 
+def available_presets():
+    values = dict(PRESETS)
+    for preset in paper.saved_presets():
+        if preset in values:
+            continue
+        saved = store.read(paper.key(preset), {})
+        config = saved.get('config', {})
+        if not config:
+            continue
+        settings = Settings(**{key: value for key, value in config.items()
+                               if key in Settings.model_fields}).model_dump()
+        values[preset] = dict(name=f'Saved {preset}', summary='Existing paper schedule with its saved settings.',
+                              settings=settings, saved=True)
+    return values
+
+
 def preset_info(preset):
-    if preset not in PRESETS:
+    if not re.fullmatch(r'[a-z0-9-]{1,80}', preset):
         raise HTTPException(404, 'Unknown Intraday2 strategy.')
+    info = PRESETS.get(preset) or available_presets().get(preset)
+    if not info:
+        raise HTTPException(404, 'Unknown Intraday2 strategy.')
+    return info
+
+
+def active_preset(preset):
+    if preset not in PRESETS:
+        raise HTTPException(422, 'This strategy is archived. Choose ORB gap selection or ORB FIFO.')
     return PRESETS[preset]
 
 
@@ -180,9 +205,12 @@ def runs(preset: str, offset: int = Query(0, ge=0)):
 @router.post('/api/intraday2/runs', status_code=202)
 def create(value: RunRequest):
     global _active
-    info = preset_info(value.preset)
+    info = active_preset(value.preset)
     if value.strategy != Settings(**info['settings']).strategy:
         raise HTTPException(422, 'The strategy engine must match the selected preset.')
+    if (value.preset == 'orb-fifo' and value.universeFilter != 'fifo' or
+            value.preset != 'orb-fifo' and not value.universeFilter.startswith('top')):
+        raise HTTPException(422, 'The stock selection rule must match the selected ORB strategy.')
     items = selected_items(value.stocks)
     history = data.coverage(items)
     if value.fromDate > value.toDate or value.toDate >= datetime.now(IST).date():
@@ -233,7 +261,7 @@ def paper_status(preset: str):
 def paper_start(value: PaperRequest):
     if not identity.username():
         raise HTTPException(403, 'Sign in with a Trader account to run paper trading.')
-    info = preset_info(value.preset)
+    info = active_preset(value.preset)
     items = selected_items(value.stocks)
     coverage = data.coverage(items)
     day = datetime.now(IST).date().isoformat()
