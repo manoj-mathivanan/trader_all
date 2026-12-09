@@ -60,11 +60,11 @@ class QuoteExitTests(unittest.TestCase):
         with identity.scope({'username':'manoj'}), patch.object(api,'selected_items',return_value={'INFY':{'isin':'TEST'}}), \
              patch.object(api.data,'coverage',return_value={'TEST':('2025-01-01','2026-12-08')}), \
              patch.object(api.paper,'enable',return_value={}) as enable:
-            api.paper_start(api.PaperRequest(preset='orb-fifo',stocks=['INFY'],s2SlMode='fixed_pct',s2SlPct=.5))
+            api.paper_start(api.PaperRequest(preset='orb-gap-top2',stocks=['INFY'],s2SlMode='fixed_pct',s2SlPct=.5))
         settings=enable.call_args.args[1]
         self.assertEqual(settings['s2SlMode'],'fixed_pct')
         self.assertEqual(settings['s2SlPct'],.5)
-        self.assertEqual(api.PRESETS['orb-fifo']['settings']['s2SlMode'],'st_flip')
+        self.assertEqual(api.PRESETS['orb-gap-top2']['settings']['s2SlMode'],'st_flip')
 
 
 if __name__=='__main__':unittest.main()

@@ -146,31 +146,34 @@ class Intraday2Tests(unittest.TestCase):
         values = intraday2.options()
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
         presets = values['presets']
-        self.assertEqual(set(presets), {'orb-vwap-supertrend', 'orb-fifo', 'open-volatile'})
-        self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 9)
-        self.assertEqual(presets['orb-vwap-supertrend']['settings']['universeFilter'], 'top2_gap')
-        self.assertEqual(presets['orb-fifo']['settings']['universeFilter'], 'fifo')
-        self.assertEqual(presets['orb-fifo']['settings']['fifoCount'], 5)
-        gap = presets['orb-vwap-supertrend']['settings']
-        self.assertEqual(gap['gapTiming'], 'open_915')
-        self.assertEqual(gap['rvolMode'], 'off')
-        self.assertFalse(gap['rescan3m'])
-        self.assertEqual(gap['entryFillMode'], 'next_open')
-        self.assertEqual(gap['indicatorHistory'], 'session')
-        self.assertEqual(gap['gapCapitalMode'], 'per_stock')
-        self.assertEqual(presets['orb-fifo']['settings']['indicatorHistory'], 'session')
-        self.assertEqual(presets['orb-fifo']['settings']['fifoTieBreak'], 'universe')
-        self.assertEqual(presets['open-volatile']['settings']['strategy'], 'open_volatile')
-        self.assertEqual(presets['open-volatile']['settings']['s5ReverseSecs'], 30)
+        self.assertEqual(set(presets), {'fifo-gap-10s','fifo-gap-20s','fifo-gap-30s','orb-gap-top2'})
+        for name,value in presets.items():
+            cfg=value['settings']
+            self.assertEqual(cfg['capital'],200000)
+            self.assertEqual(cfg['gapCapitalMode'],'equal_slots')
+            self.assertEqual(cfg['universeFilter'],'top2_gap')
+            self.assertEqual(cfg['rvolMode'],'off')
+            self.assertFalse(cfg['compounded'])
+        gap=presets['orb-gap-top2']['settings']
+        self.assertEqual(gap['stPeriod'],7)
+        self.assertEqual(gap['stMult'],2)
+        self.assertEqual(gap['s2TargetPct'],.8)
+        self.assertEqual(gap['entryFillMode'],'next_open')
+        self.assertEqual(gap['indicatorHistory'],'session')
+        self.assertTrue(gap['paperQuoteExits'])
+        for seconds in (10,20,30):
+            cfg=presets[f'fifo-gap-{seconds}s']['settings']
+            self.assertEqual(cfg['strategy'],'open_volatile')
+            self.assertEqual(cfg['s5TargetPct'],1)
+            self.assertEqual(cfg['s5ReverseSecs'],seconds)
 
     def test_retired_presets_cannot_start_new_sessions(self):
-        for preset in ('ema-ha', 'sar-rsi', 'fib-zone'):
+        for preset in ('ema-ha','sar-rsi','fib-zone','orb-fifo','orb-vwap-supertrend','open-volatile'):
             with self.assertRaises(intraday2.HTTPException):
                 intraday2.active_preset(preset)
 
     def test_selection_rule_cannot_bypass_preset(self):
-        for preset, selection in [('orb-fifo','top2_gap'), ('orb-vwap-supertrend','fifo'),
-                                  ('orb-vwap-supertrend','all')]:
+        for preset, selection in [('orb-gap-top2','fifo'),('orb-gap-top2','all')]:
             with self.assertRaises(intraday2.HTTPException) as exc:
                 intraday2.create(intraday2.RunRequest(preset=preset, universeFilter=selection,
                     stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11'))
@@ -178,9 +181,9 @@ class Intraday2Tests(unittest.TestCase):
 
     @patch.object(intraday2, 'selected_items', side_effect=RuntimeError('preset validated'))
     def test_backtest_accepts_the_named_engine_only(self, _selected):
-        request = dict(preset='orb-fifo', stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11')
+        request = dict(preset='orb-gap-top2', stocks=['INFY'], fromDate='2026-11-11', toDate='2026-11-11')
         with self.assertRaisesRegex(RuntimeError, 'preset validated'):
-            intraday2.create(intraday2.RunRequest(**request, strategy='orb_supertrend', universeFilter='fifo'))
+            intraday2.create(intraday2.RunRequest(**request, strategy='orb_supertrend', universeFilter='top2_gap'))
         with self.assertRaises(intraday2.HTTPException) as exc:
-            intraday2.create(intraday2.RunRequest(**request, strategy='ema_ha', universeFilter='fifo'))
+            intraday2.create(intraday2.RunRequest(**request, strategy='ema_ha', universeFilter='top2_gap'))
         self.assertEqual(exc.exception.status_code, 422)

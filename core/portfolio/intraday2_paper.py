@@ -259,6 +259,7 @@ def schedule(presets):
                     users = [u for u in accounts.users() if u['enabled']] if accounts.enabled() else [None]
                     for user in users:
                         with identity.scope(user):
+                            quote_cache = {}
                             for preset in dict.fromkeys([*presets, *saved_presets()]):
                                 saved = store.read(key(preset))
                                 if not saved: continue
@@ -276,7 +277,10 @@ def schedule(presets):
                                 if not old and clock.strftime('%H:%M') > saved['config']['entryEnd']: continue
                                 try:
                                     with httpx.Client(timeout=2) as client:
-                                        (volatile if is_volatile else orb_quote_paper).tick(preset, saved, datetime.now(IST), store.token(), client)
+                                        if is_volatile:
+                                            volatile.tick(preset, saved, datetime.now(IST), store.token(), client, quote_cache=quote_cache)
+                                        else:
+                                            orb_quote_paper.tick(preset, saved, datetime.now(IST), store.token(), client)
                                 except Exception:
                                     logger.exception('Open Volatile paper quote session could not update')
             except Exception:

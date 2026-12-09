@@ -105,8 +105,12 @@ def advance(previous, config, observations, clock, enabled, averages):
             symbol = pick['symbol']
             if symbol in held or state['counts'].get(symbol,0) >= cfg['maxTradesPerDay'] or symbol not in valid: continue
             price, side = float(valid[symbol]['last_price']), pick['side']
-            # Reference paper bot applies no slippage and uses full capital per gap stock.
-            qty = max(1,int(cfg['capital']*(5 if cfg['sizingMode']=='mis_5x' else 1)//price))
+            # Legacy reference schedules retain per-stock budgets. Independent
+            # variants explicitly split their total capital across fixed slots.
+            slots = {'top1_gap':2,'top2_gap':4,'top5_gap':10}[cfg['universeFilter']] if cfg.get('gapCapitalMode') == 'equal_slots' else 1
+            qty = int((cfg['capital']/slots)*(5 if cfg['sizingMode']=='mis_5x' else 1)//price)
+            if slots == 1: qty = max(1,qty)
+            if qty <= 0: continue
             state['positions'].append(dict(symbol=symbol,date=day,side=side,qty=qty,
                 entryPrice=price,entryTime=f'{day} {clock:%H:%M:%S}',entryObservedAt=stamp,
                 entryQuote=valid[symbol],slPrice=0,
@@ -154,7 +158,7 @@ def advance(previous, config, observations, clock, enabled, averages):
     return state
 
 
-def tick(preset, schedule, clock, token, client):
+def tick(preset, schedule, clock, token, client, quote_cache=None):
     from core.portfolio import intraday2_paper as paper
     base=paper.key(preset)
     name=f'{base}/sessions/{clock.date().isoformat()}'
@@ -172,8 +176,14 @@ def tick(preset, schedule, clock, token, client):
             averages[symbol]=sum(values)/len(values) if values else 0
     basket=(previous or {}).get('basket',[])
     quote_items={s:items[s] for s in {p['symbol'] for p in basket}} if basket else items
-    observations=quotes(client,quote_items,token)
-    clock=datetime.now(IST)
+    cache_key=tuple(sorted(i['key'] for i in quote_items.values()))
+    cached=quote_cache.get(cache_key) if quote_cache is not None else None
+    if cached:
+        observations,clock=cached
+    else:
+        observations=quotes(client,quote_items,token)
+        clock=datetime.now(IST)
+        if quote_cache is not None: quote_cache[cache_key]=(observations,clock)
     record=advance(previous,config,observations,clock,schedule['enabled'],averages)
     record['instruments']={s:i['isin'] for s,i in items.items()}
     with store.LOCK:

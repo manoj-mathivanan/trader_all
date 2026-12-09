@@ -87,9 +87,8 @@ class Settings(BaseModel):
             raise ValueError('Each RSI minimum must be at or below its maximum.')
         if self.strategy == 'sar_rsi' and self.s3SarStep > self.s3SarMax:
             raise ValueError('SAR step must be at or below SAR max.')
-        if self.strategy == 'open_volatile' and (not self.universeFilter.startswith('top')
-                                                or self.gapCapitalMode != 'per_stock'):
-            raise ValueError('Open Volatile uses gap selection and full capital per stock, matching the reference.')
+        if self.strategy == 'open_volatile' and not self.universeFilter.startswith('top'):
+            raise ValueError('Open Volatile requires gap selection.')
         return self
 
 
@@ -120,7 +119,7 @@ def available_presets():
             continue
         settings = Settings(**{key: value for key, value in config.items()
                                if key in Settings.model_fields}).model_dump()
-        values[preset] = dict(name=f'Saved {preset}', summary='Existing paper schedule with its saved settings.',
+        values[preset] = dict(name=f'Archived: {preset}', summary='Previous paper strategy. Recorded settings and results are preserved; new trading is disabled.',
                               settings=settings, saved=True)
     return values
 
@@ -203,7 +202,8 @@ def options():
     day = datetime.now(IST).date().isoformat()
     active = next((status for key in store.read(INDEX, [])[:1]
                    if (status := get_run(key))['status'] == 'running'), None)
-    return dict(stocks=sorted(stocks), paperStocks=sorted(items), coverage=stocks,
+    archived = {key: value for key, value in available_presets().items() if key not in PRESETS}
+    return dict(stocks=sorted(stocks), paperStocks=sorted(items), coverage=stocks, archivedPresets=archived,
                 fromDate=min((start for start, _ in stocks.values()), default=day),
                 toDate=max((end for _, end in stocks.values()), default=day),
                 active=active, presets={key: dict(value, settings=Settings(**value['settings']).model_dump())
@@ -224,8 +224,9 @@ def create(value: RunRequest):
     info = active_preset(value.preset)
     if value.strategy != Settings(**info['settings']).strategy:
         raise HTTPException(422, 'The strategy engine must match the selected preset.')
-    if (value.preset == 'orb-fifo' and value.universeFilter != 'fifo' or
-            value.preset != 'orb-fifo' and not value.universeFilter.startswith('top')):
+    expected_fifo = info['settings'].get('universeFilter') == 'fifo'
+    if (expected_fifo and value.universeFilter != 'fifo' or
+            not expected_fifo and not value.universeFilter.startswith('top')):
         raise HTTPException(422, 'The stock selection rule must match the selected ORB strategy.')
     items = selected_items(value.stocks)
     history = data.coverage(items)

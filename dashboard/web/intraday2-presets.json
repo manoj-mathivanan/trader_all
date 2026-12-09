@@ -1,7 +1,64 @@
 {
-  "orb-vwap-supertrend": {
-    "name": "ORB — Automated gap selection",
-    "summary": "Friend-compatible gap-only ORB: locks 2 opening gap-up and 2 gap-down stocks, initializes indicators each session and waits for ORB + VWAP + Supertrend. Each stock uses the configured capital budget, matching the reference bot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
+  "fifo-gap-10s": {
+    "name": "FIFO Gap — 10 seconds",
+    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 10 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
+    "settings": {
+      "strategy": "open_volatile",
+      "universeFilter": "top2_gap",
+      "gapTiming": "open_915",
+      "rvolMode": "off",
+      "rescan3m": true,
+      "gapCapitalMode": "equal_slots",
+      "s5TargetPct": 1,
+      "s5ReverseSecs": 10,
+      "capital": 200000,
+      "compounded": false,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14"
+    }
+  },
+  "fifo-gap-20s": {
+    "name": "FIFO Gap — 20 seconds",
+    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 20 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
+    "settings": {
+      "strategy": "open_volatile",
+      "universeFilter": "top2_gap",
+      "gapTiming": "open_915",
+      "rvolMode": "off",
+      "rescan3m": true,
+      "gapCapitalMode": "equal_slots",
+      "s5TargetPct": 1,
+      "s5ReverseSecs": 20,
+      "capital": 200000,
+      "compounded": false,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14"
+    }
+  },
+  "fifo-gap-30s": {
+    "name": "FIFO Gap — 30 seconds",
+    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 30 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
+    "settings": {
+      "strategy": "open_volatile",
+      "universeFilter": "top2_gap",
+      "gapTiming": "open_915",
+      "rvolMode": "off",
+      "rescan3m": true,
+      "gapCapitalMode": "equal_slots",
+      "s5TargetPct": 1,
+      "s5ReverseSecs": 30,
+      "capital": 200000,
+      "compounded": false,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14"
+    }
+  },
+  "orb-gap-top2": {
+    "name": "ORB Gap — Top 2 · 7/2",
+    "summary": "Gap % only: top 2 gap-up and top 2 gap-down stocks; wait for ORB + VWAP + Supertrend 7/2 confirmation. Target 0.8%; Supertrend flip plus protective stop. Independent INR 200,000 total budget split across four slots, with 5x sizing. Indicators reset each session; entries use the next open after confirmation and exits use observed quotes.",
     "settings": {
       "strategy": "orb_supertrend",
       "entryFillMode": "next_open",
@@ -10,58 +67,18 @@
       "rvolMode": "off",
       "rescan3m": false,
       "indicatorHistory": "session",
-      "gapCapitalMode": "per_stock",
-      "stPeriod": 9,
+      "gapCapitalMode": "equal_slots",
+      "stPeriod": 7,
       "stMult": 2,
-      "s2TargetPct": 0.7,
-      "capital": 100000,
+      "s2TargetPct": 0.8,
+      "capital": 200000,
       "referenceVersion": "v4",
       "stAtrMode": "rma",
       "openScanStart": "09:14",
       "s2SlMode": "st_flip",
       "s2SlPct": 0.7,
-      "paperQuoteExits": true
-    }
-  },
-  "orb-fifo": {
-    "name": "ORB — FIFO first signals",
-    "summary": "Friend-compatible FIFO: initializes indicators each session and takes the first 5 distinct stocks with ORB + VWAP + Supertrend signals. Simultaneous signals follow the configured universe order; capital is split across 5 slots and exits do not free a slot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
-    "settings": {
-      "strategy": "orb_supertrend",
-      "entryFillMode": "next_open",
-      "universeFilter": "fifo",
-      "fifoCount": 5,
-      "fifoTieBreak": "universe",
-      "indicatorHistory": "session",
-      "stPeriod": 9,
-      "stMult": 2,
-      "s2TargetPct": 0.7,
-      "capital": 100000,
-      "referenceVersion": "v4",
-      "stAtrMode": "rma",
-      "openScanStart": "09:14",
-      "s2SlMode": "st_flip",
-      "s2SlPct": 0.7,
-      "paperQuoteExits": true
-    }
-  },
-  "open-volatile": {
-    "name": "Open Volatile — immediate gap entry",
-    "summary": "Reference Open Volatile: locks top 2 gap-up and 2 gap-down stocks from 09:14:00, buys/sells at entry start, targets 1% and exits after 30 seconds of observed prices against entry. Paper uses sampled quotes; historical candle-close reversals are approximations. Full capital budget per stock, as in the reference bot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
-    "settings": {
-      "strategy": "open_volatile",
-      "universeFilter": "top2_gap",
-      "gapTiming": "open_915",
-      "rvolMode": "off",
-      "rescan3m": true,
-      "gapCapitalMode": "per_stock",
-      "s5TargetPct": 1,
-      "s5ReverseSecs": 30,
-      "capital": 100000,
-      "compounded": true,
-      "referenceVersion": "v4",
-      "stAtrMode": "rma",
-      "openScanStart": "09:14"
+      "paperQuoteExits": true,
+      "compounded": false
     }
   }
 }

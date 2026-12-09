@@ -7,7 +7,7 @@ from dashboard.api.intraday2 import PRESETS, Settings
 
 class OpenVolatileTests(unittest.TestCase):
     def setUp(self):
-        self.config=dict(Settings(**PRESETS['open-volatile']['settings']).model_dump(),stocks=['UP','DOWN'])
+        self.config=dict(Settings(**dict(PRESETS['fifo-gap-30s']['settings'],capital=100000,gapCapitalMode='per_stock')).model_dump(),stocks=['UP','DOWN'])
         self.clock=datetime.fromisoformat('2026-12-10T09:15:00+05:30')
 
     def quotes(self,clock,up=101,down=99):

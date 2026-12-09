@@ -1,5 +1,9 @@
 # Open Volatile
 
+The original `open-volatile` profile is archived. Current immediate-entry
+variants use independent total budgets; see `paper-variants.md`. The reference
+profile behavior below is retained for interpreting its historical results.
+
 The `open-volatile` Intraday2 preset implements Strategy 5 from the supplied
 combined dashboard (4). Existing ORB/FIFO schedules are unchanged.
 

@@ -1,5 +1,8 @@
 # Friend dashboard version 4
 
+These reference profiles are now archived. The current four user-configured
+paper variants are documented in `paper-variants.md`.
+
 New Intraday2 profiles track the supplied combined dashboard (4). They use
 Supertrend period 9 / multiplier 2, Wilder-style ATR smoothing seeded with the
 running mean, and an ORB stop selector: Supertrend flip plus protective stop,

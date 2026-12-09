@@ -109,7 +109,7 @@ function renderSettings(config) {
     <section class="panel">
       <div class="section-head"><h2>Universe and scanner</h2><span id="stock-count"></span></div>
       <div class="fields">
-        ${select('universeFilter','Automated stock selection', preset === 'orb-fifo'
+        ${select('universeFilter','Automated stock selection', config.universeFilter === 'fifo'
           ? {fifo:'First qualifying ORB signals (FIFO)'}
           : {top1_gap:'Top 1 gap up & down', top2_gap:'Top 2 gap up & down', top5_gap:'Top 5 gap up & down'}, true)}
         <div id="fifo-fields" class="field wide">${numeric('fifoCount','Max FIFO stocks per day',1,50,1)}</div>
@@ -148,7 +148,7 @@ function renderSettings(config) {
     </section>
     <section class="panel"><div class="section-head"><h2>Capital and sizing</h2></div><div class="fields">
       ${numeric('capital','Base capital (â‚¹)',5000,1000000000)}
-      ${config.referenceVersion === 'v4' ? '<p class="field wide">Version 4: backtests split capital across the daily selection slots. Paper gap strategies use the full budget per stock; FIFO splits across its slots.</p>' : select('gapCapitalMode','Gap ORB capital allocation',{equal_slots:'Split across selected gap slots',per_stock:'Full configured budget per gap stock (reference bot)'},true)}
+      ${config.referenceVersion === 'v4' ? '<p class="field wide">Each new variant uses a separate total capital budget, split across its selected stock slots in both paper trading and backtests.</p>' : select('gapCapitalMode','Gap ORB capital allocation',{equal_slots:'Split across selected gap slots',per_stock:'Full configured budget per gap stock (reference bot)'},true)}
       ${numeric('maxTradesPerDay','Max trades per stock/day',1,10,1)}
       ${select('sizingMode','Sizing',{mis_5x:'5Ã— MIS full margin',cash_1x:'1Ã— cash equity',risk_pct:'Fixed risk per trade'},true)}
       <div id="risk-field" class="field wide">${numeric('riskPct','Risk per trade (%)',.1,20)}</div>
@@ -193,6 +193,10 @@ function updateFields() {
     !options.serverPresets.has(preset);
 }
 
+function isVolatile(key = preset) {
+  return options.presets[key].settings.strategy === 'open_volatile';
+}
+
 function presetName(key) {
   return options.presets[key].name;
 }
@@ -200,8 +204,9 @@ function presetName(key) {
 async function showPreset() {
   if (preset && page === 'backtest') configDrafts.set(preset, readSettings());
   const [next, nextPage] = location.hash.slice(1).split('/');
-  preset = options.featuredPresets.includes(next) ? next : options.featuredPresets[0];
-  page = Object.hasOwn(pageNames, nextPage) ? nextPage : 'backtest';
+  const archived = options.archivedPresets.includes(next);
+  preset = options.featuredPresets.includes(next) || archived ? next : options.featuredPresets[0];
+  page = archived ? (nextPage === 'backtest-history' ? 'backtest-history' : 'papertrade-history') : (Object.hasOwn(pageNames, nextPage) ? nextPage : 'backtest');
   const version = ++viewVersion;
   clearTimeout(paperTimer);
   reportId = null;
@@ -212,9 +217,9 @@ async function showPreset() {
   paperHistoryNode.hidden = page !== 'papertrade-history';
   historyOffset = paperOffset = 0;
   presetsNode.innerHTML = options.featuredPresets.map(key =>
-    `<a href="#${key}/${page}" ${key === preset ? 'aria-current="page"' : ''}>${esc(presetName(key))}</a>`).join('');
+    `<a href="#${key}/${page}" ${key === preset ? 'aria-current="page"' : ''}>${esc(presetName(key))}</a>`).join('') + (options.archivedPresets.length ? '<details><summary>Archived history</summary>' + options.archivedPresets.map(key => `<a href="#${key}/papertrade-history">${esc(presetName(key))}</a>`).join('') + '</details>' : '');
   document.querySelector('#strategy-summary').textContent = options.presets[preset].summary;
-  document.querySelector('#strategy-pages').innerHTML = Object.entries(pageNames).map(([key, name]) =>
+  document.querySelector('#strategy-pages').innerHTML = Object.entries(pageNames).filter(([key]) => !archived || key.endsWith('-history')).map(([key, name]) =>
     `<a href="#${preset}/${key}" ${key === page ? 'aria-current="page"' : ''}>${name}</a>`).join('');
   if (!activeRun) message('');
   try {
@@ -275,19 +280,19 @@ async function showPaper(version = viewVersion) {
     s2SlMode: form?.elements.namedItem('s2SlMode')?.value || data.config?.s2SlMode || 'st_flip',
     s2SlPct: form?.elements.namedItem('s2SlPct')?.value || data.config?.s2SlPct || .7};
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
-    ${preset === 'open-volatile' ? '<p>Paper uses observed quotes, locks the basket from 09:14:00 and times adverse prices in seconds. The configured capital is a budget per selected stock. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
-    <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
+    ${isVolatile() ? '<p>Paper uses observed quotes, locks the basket from 09:14:00 and times adverse prices in seconds. Each tab has an independent total budget, split equally across four fixed stock slots. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
+    <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Independent total capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}, split across 4 slots. Each stock receives one quarter of this budget before 5x sizing; unused slots remain unallocated.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
     ${!data.tokenSaved ? '<p>Refresh the shared Upstox market-data token in Trader to start a session.</p>' : ''}
     ${!data.enabled ? `<form><details class="stock-box"><summary>Choose Nifty 50 stocks</summary><div class="stocks">
       ${options.paperStocks.map(stock => `<label class="checkbox"><input type="checkbox" value="${esc(stock)}"
       ${selected.has(stock) ? 'checked' : ''}>${esc(stock)}</label>`).join('')}</div></details>
-      ${preset !== 'open-volatile' ? '<div class="fields">' + selectField('s2SlMode','ORB stop mode',{st_flip:'Supertrend flip + protective stop',fixed_pct:'Fixed percentage stop'},stopSettings) + inputField('s2SlPct','Fixed stop loss (%)','number',stopSettings,'min="0.1" max="99" step="0.1"') + '</div>' : ''}
+      ${!isVolatile() ? '<div class="fields">' + selectField('s2SlMode','ORB stop mode',{st_flip:'Supertrend flip + protective stop',fixed_pct:'Fixed percentage stop'},stopSettings) + inputField('s2SlPct','Fixed stop loss (%)','number',stopSettings,'min="0.1" max="99" step="0.1"') + '</div>' : ''}
       <button class="primary" type="submit" ${!data.tokenSaved || !options.paperStocks.length || data.session ? 'disabled' : ''}>Enable daily auto-start</button>
       ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
       : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
-      ${preset !== 'open-volatile' ? `<p>ORB stop: ${data.config.s2SlMode === 'fixed_pct' ? 'fixed ' + esc(data.config.s2SlPct) + '%' : 'Supertrend flip + protective stop'}.</p>` : ''}
+      ${!isVolatile() ? `<p>ORB stop: ${data.config.s2SlMode === 'fixed_pct' ? 'fixed ' + esc(data.config.s2SlPct) + '%' : 'Supertrend flip + protective stop'}.</p>` : ''}
       <button type="button" data-paper-stop>Stop new entries</button>`}
     <h3>Today Â· ${esc(data.day)} IST</h3>
     ${data.config?.stocks.length ? `<div class="section-head ledger-head">
@@ -322,7 +327,7 @@ paperNode.addEventListener('submit', async event => {
   const button = event.submitter;
   button.disabled = true;
   try {
-    const settings = preset === 'open-volatile' ? {} : {
+    const settings = isVolatile() ? {} : {
       s2SlMode: event.target.elements.namedItem('s2SlMode').value,
       s2SlPct: Number(event.target.elements.namedItem('s2SlPct').value)
     };
@@ -516,7 +521,7 @@ async function showReport(id, offset = 0, symbol = '') {
     </select></label></div>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
     ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
-    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. Version 4 backtests split capital across gap slots; paper uses the full configured budget per gap stock and observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
+    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. These variants split their independent total budget across four slots in both backtests and paper trading; paper exits use observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
   reportNode.hidden = false;
   chart(reportNode.querySelector('canvas'),result.equity);
 }
@@ -621,13 +626,15 @@ Promise.all([
   }
   const serverPresets = new Set(Object.keys(data.presets));
   const baseSettings = Object.values(data.presets)[0]?.settings;
-  const presets = {...data.presets};
+  const archivedPresets = Object.keys(data.archivedPresets || {});
+  for (const key of archivedPresets) serverPresets.add(key);
+  const presets = {...data.archivedPresets, ...data.presets};
   for (const [key, info] of Object.entries(featured)) {
     if (!serverPresets.has(key)) {
       presets[key] = {...info, settings: {...baseSettings, ...info.settings}};
     }
   }
-  options = {...data, presets, serverPresets, featuredPresets: Object.keys(featured)};
+  options = {...data, presets, serverPresets, featuredPresets: Object.keys(featured), archivedPresets};
   document.querySelector('#coverage').textContent = `${data.stocks.length} stocks Â· ${data.fromDate} to ${data.toDate}`;
   window.addEventListener('hashchange', showPreset);
   await showPreset();
