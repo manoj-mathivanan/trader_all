@@ -32,5 +32,21 @@
       "s2TargetPct": 0.7,
       "capital": 100000
     }
+  },
+  "open-volatile": {
+    "name": "Open Volatile — immediate gap entry",
+    "summary": "Reference Open Volatile: locks top 2 gap-up and 2 gap-down stocks from 09:14:30, buys/sells at entry start, targets 1% and exits after 30 seconds of observed prices against entry. Paper uses sampled quotes; historical candle-close reversals are approximations. Full capital budget per stock, as in the reference bot.",
+    "settings": {
+      "strategy": "open_volatile",
+      "universeFilter": "top2_gap",
+      "gapTiming": "open_915",
+      "rvolMode": "off",
+      "rescan3m": true,
+      "gapCapitalMode": "per_stock",
+      "s5TargetPct": 1,
+      "s5ReverseSecs": 30,
+      "capital": 100000,
+      "compounded": true
+    }
   }
 }

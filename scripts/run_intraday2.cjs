@@ -63,6 +63,10 @@ function run(dataset, request, output) {
   }));
   const result = {config: settings, inputs, summary: summarize(trades, config.capital), stocks, trades, positions,
     engineSHA256: sha256(fs.readFileSync(require.resolve('../core/research/intraday2_engine.cjs')))};
+  if (config.strategy === 'open_volatile') {
+    result.strategySHA256 = sha256(fs.readFileSync(require.resolve('../core/research/open_volatile.cjs')));
+    result.executionModel = 'Reference candle-open entries and candle-close reversal approximation; not tick-level paper execution.';
+  }
   fs.writeFileSync(output + '.tmp', JSON.stringify(result));
   fs.renameSync(output + '.tmp', output);
 }

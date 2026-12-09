@@ -31,7 +31,7 @@ class Settings(BaseModel):
     timeframeMins: Literal[1, 3, 5, 10, 15] = 15
     slippagePct: float = Field(0, ge=0, lt=100)
     entryFillMode: Literal['next_open', 'ocl3', 'close', 'hlc3'] = 'next_open'
-    strategy: Literal['ema_ha', 'orb_supertrend', 'sar_rsi', 'fib_zone'] = 'orb_supertrend'
+    strategy: Literal['ema_ha', 'orb_supertrend', 'sar_rsi', 'fib_zone', 'open_volatile'] = 'orb_supertrend'
     entryStart: str = Field('09:15', pattern=r'^\d{2}:[0-5]\d$')
     entryEnd: str = Field('13:00', pattern=r'^\d{2}:[0-5]\d$')
     exitMode: Literal['wick_touch', 'strict_close'] = 'wick_touch'
@@ -63,6 +63,8 @@ class Settings(BaseModel):
     s3SlPct: float = Field(.9, ge=.1, lt=100)
     s4Lookback: int = Field(15, ge=5, le=60)
     s4TargetPct: float = Field(2, ge=.1, lt=100)
+    s5TargetPct: float = Field(1, ge=.1, lt=100)
+    s5ReverseSecs: int = Field(30, ge=1, le=900)
     capital: float = Field(100_000, ge=5000, le=1_000_000_000)
     maxTradesPerDay: int = Field(1, ge=1, le=10)
     sizingMode: Literal['mis_5x', 'cash_1x', 'risk_pct'] = 'mis_5x'
@@ -79,6 +81,9 @@ class Settings(BaseModel):
             raise ValueError('Each RSI minimum must be at or below its maximum.')
         if self.strategy == 'sar_rsi' and self.s3SarStep > self.s3SarMax:
             raise ValueError('SAR step must be at or below SAR max.')
+        if self.strategy == 'open_volatile' and (not self.universeFilter.startswith('top')
+                                                or self.gapCapitalMode != 'per_stock'):
+            raise ValueError('Open Volatile uses gap selection and full capital per stock, matching the reference.')
         return self
 
 
@@ -123,7 +128,7 @@ def preset_info(preset):
 
 def active_preset(preset):
     if preset not in PRESETS:
-        raise HTTPException(422, 'This strategy is archived. Choose ORB gap selection or ORB FIFO.')
+        raise HTTPException(422, 'This strategy is archived. Choose an available strategy.')
     return PRESETS[preset]
 
 
@@ -322,9 +327,12 @@ def paper_chart(preset: str, day: date, symbol: str = Query(min_length=1, max_le
         raise HTTPException(404, 'This stock is outside the paper session.')
     isin = (session or {}).get('instruments', {}).get(symbol) or data.universe().get(symbol, {}).get('isin')
     bars = store.read(f'{paper.MARKET}/{isin}/{day}', []) if isin else []
+    if (session or {}).get('config', {}).get('strategy') == 'open_volatile':
+        from core.portfolio import open_volatile_paper
+        bars = open_volatile_paper.chart(preset, day.isoformat(), symbol)
     fills = [trade for group in ('trades', 'positions') for trade in (session or {}).get(group, [])
              if trade['symbol'] == symbol]
-    return dict(bars=bars, fills=fills)
+    return dict(bars=bars, fills=fills, source='Sampled paper quotes' if (session or {}).get('config', {}).get('strategy') == 'open_volatile' else 'One-minute provider candles')
 
 
 @router.get('/api/intraday2/runs/{run_id}/chart')

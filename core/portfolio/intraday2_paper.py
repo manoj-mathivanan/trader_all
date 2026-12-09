@@ -218,6 +218,8 @@ def statuses(presets, clock, market, stop, client):
                 saved = store.read(key(preset))
                 if not saved:
                     continue
+                if saved.get('config', {}).get('strategy') == 'open_volatile':
+                    continue  # Independent sub-minute quote loop, never candle replay.
                 today = clock.date().isoformat()
                 latest = store.read(key(preset) + '/days', [])[:1]
                 if latest and latest[0] < today:
@@ -240,6 +242,37 @@ def statuses(presets, clock, market, stop, client):
 def schedule(presets):
     stop = Event()
 
+    def quote_loop():
+        from core.portfolio import open_volatile_paper as volatile
+        while not stop.is_set():
+            try:
+                clock = datetime.now(IST)
+                if clock.weekday() < 5 and '09:14:30' <= clock.strftime('%H:%M:%S') <= '15:35:00':
+                    users = [u for u in accounts.users() if u['enabled']] if accounts.enabled() else [None]
+                    for user in users:
+                        with identity.scope(user):
+                            for preset in dict.fromkeys([*presets, *saved_presets()]):
+                                saved = store.read(key(preset))
+                                if not saved or saved['config'].get('strategy') != 'open_volatile': continue
+                                latest = store.read(key(preset) + '/days', [])[:1]
+                                if latest and latest[0] < clock.date().isoformat():
+                                    previous_name = f'{key(preset)}/sessions/{latest[0]}'
+                                    previous = store.read(previous_name)
+                                    if previous and previous['status'] == 'running':
+                                        store.write(previous_name, dict(previous, status='incomplete'))
+                                old = store.read(f"{key(preset)}/sessions/{clock.date().isoformat()}")
+                                if not saved['enabled'] and not old: continue
+                                if old and old['status'] == 'complete': continue
+                                if not old and clock.strftime('%H:%M') > saved['config']['entryEnd']: continue
+                                try:
+                                    with httpx.Client(timeout=2) as client:
+                                        volatile.tick(preset, saved, datetime.now(IST), store.token(), client)
+                                except Exception:
+                                    logger.exception('Open Volatile paper quote session could not update')
+            except Exception:
+                logger.exception('Open Volatile quote scheduler could not update')
+            stop.wait(1)
+
     def loop():
         last_poll = None
         while not stop.is_set():
@@ -256,5 +289,6 @@ def schedule(presets):
             stop.wait(5)
 
     thread = Thread(target=loop, name='intraday2-paper-scheduler', daemon=True)
+    Thread(target=quote_loop, name='intraday2-open-volatile-quotes', daemon=True).start()
     thread.start()
     return stop, thread

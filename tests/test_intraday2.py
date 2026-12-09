@@ -146,7 +146,7 @@ class Intraday2Tests(unittest.TestCase):
         values = intraday2.options()
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
         presets = values['presets']
-        self.assertEqual(set(presets), {'orb-vwap-supertrend', 'orb-fifo'})
+        self.assertEqual(set(presets), {'orb-vwap-supertrend', 'orb-fifo', 'open-volatile'})
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 8)
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['universeFilter'], 'top2_gap')
         self.assertEqual(presets['orb-fifo']['settings']['universeFilter'], 'fifo')
@@ -160,7 +160,8 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(gap['gapCapitalMode'], 'per_stock')
         self.assertEqual(presets['orb-fifo']['settings']['indicatorHistory'], 'session')
         self.assertEqual(presets['orb-fifo']['settings']['fifoTieBreak'], 'universe')
-        self.assertTrue(all(p['settings']['strategy'] == 'orb_supertrend' for p in presets.values()))
+        self.assertEqual(presets['open-volatile']['settings']['strategy'], 'open_volatile')
+        self.assertEqual(presets['open-volatile']['settings']['s5ReverseSecs'], 30)
 
     def test_retired_presets_cannot_start_new_sessions(self):
         for preset in ('ema-ha', 'sar-rsi', 'fib-zone'):

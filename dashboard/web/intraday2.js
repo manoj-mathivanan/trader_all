@@ -65,8 +65,9 @@ function checkField(name, value, label) {
   return `<label class="checkbox"><input type="checkbox" name="${name}" ${value ? 'checked' : ''}>${esc(label)}</label>`;
 }
 
-const modes = {orb_supertrend: 'ORB + VWAP + Supertrend'};
+const modes = {orb_supertrend: 'ORB + VWAP + Supertrend', open_volatile: 'Open Volatile'};
 const strategyFields = {
+  open_volatile: [['s5TargetPct','Target (%)',.1,99], ['s5ReverseSecs','Adverse-price duration (seconds)',1,900,1]],
   orb_supertrend: [['orbMins','ORB window (min)',5,60,1], ['s2TargetPct','Target (%)',.1],
     ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]]
 };
@@ -166,6 +167,7 @@ function updateFields() {
   const fields = root.elements;
   if (!fields.namedItem('universeFilter')) return;
   const strategy = options.presets[preset].settings.strategy;
+  for (const name of ['entryFillMode','gapCapitalMode']) fields.namedItem(name).disabled = strategy === 'open_volatile';
   const universe = fields.namedItem('universeFilter').value;
   const volume = fields.namedItem('rvolMode').value;
   const useGap = universe.startsWith('top');
@@ -266,6 +268,7 @@ async function showPaper(version = viewVersion) {
     data.config?.stocks || options.paperStocks);
   const selectedChart = paperNode.querySelector('[data-live-chart-stock]')?.value;
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
+    ${preset === 'open-volatile' ? '<p>Paper uses observed quotes, locks the basket from 09:14:30 and times adverse prices in seconds. The configured capital is a budget per selected stock. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
     <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
@@ -438,7 +441,7 @@ async function openChart(path, symbol, day) {
     for (const fill of data.fills) {
       for (const [label, time, price] of [['Entry', fill.entryTime, fill.entryPrice], ['Exit', fill.exitTime, fill.exitPrice]]) {
         if (!time) continue;
-        const stamp = time.slice(-5);
+        const stamp = time.slice(11,16);
         const bar = data.bars.find(candle => candle.time === stamp);
         if (bar) plot.createOverlay({name:'simpleAnnotation', lock:true, points:[{timestamp:bar.timestamp, value:price}], extendData:label});
         labels.push(`${fill.side} ${label} ${stamp} Â· ${money(price)}`);
@@ -500,7 +503,7 @@ async function showReport(id, offset = 0, symbol = '') {
     </select></label></div>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
     ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
-    <p class="disclosure">Replay uses the simulatorâ€™s same-candle entry pricing and fee assumptions. Forward paper fills will need prices observable after the signal.</p>`;
+    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. Paper trading uses observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
   reportNode.hidden = false;
   chart(reportNode.querySelector('canvas'),result.equity);
 }

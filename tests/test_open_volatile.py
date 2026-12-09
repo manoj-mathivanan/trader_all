@@ -1,0 +1,80 @@
+import unittest
+from datetime import datetime, timedelta
+
+from core.portfolio.open_volatile_paper import advance, select_basket
+from dashboard.api.intraday2 import PRESETS, Settings
+
+
+class OpenVolatileTests(unittest.TestCase):
+    def setUp(self):
+        self.config=dict(Settings(**PRESETS['open-volatile']['settings']).model_dump(),stocks=['UP','DOWN'])
+        self.clock=datetime.fromisoformat('2026-12-10T09:15:00+05:30')
+
+    def quotes(self,clock,up=101,down=99):
+        return {s:dict(last_price=p,ohlc={'close':100},volume=100,
+                       timestamp=str(int(clock.timestamp()*1000)),last_trade_time=str(int(clock.timestamp()*1000)))
+                for s,p in [('UP',up),('DOWN',down)]}
+
+    def test_immediate_entry_no_orb_wait_and_frozen_direction(self):
+        before=self.clock-timedelta(seconds=30)
+        state=advance(None,self.config,self.quotes(before),before,True,{})
+        self.assertEqual(state['positions'],[])
+        self.assertEqual(len(state['basket']),2)
+        state=advance(state,self.config,self.quotes(self.clock,99,101),self.clock,True,{})
+        self.assertEqual([(p['symbol'],p['side'],p['entryPrice']) for p in state['positions']],
+                         [('UP','BUY',99),('DOWN','SELL',101)])
+        self.assertEqual(state['positions'][0]['qty'],5050)
+
+    def test_reverse_requires_elapsed_seconds_and_resets_on_recovery(self):
+        state=advance(None,self.config,self.quotes(self.clock),self.clock,True,{})
+        for second in range(1,30):
+            c=self.clock+timedelta(seconds=second)
+            state=advance(state,self.config,self.quotes(c,100.9),c,True,{})
+        self.assertEqual(state['trades'],[])
+        c=self.clock+timedelta(seconds=30)
+        state=advance(state,self.config,self.quotes(c,101),c,True,{})
+        self.assertNotIn('UP',state['reverseSince'])
+        for second in range(31,62):
+            c=self.clock+timedelta(seconds=second)
+            state=advance(state,self.config,self.quotes(c,100.9),c,True,{})
+        self.assertEqual(len(state['trades']),1)
+        self.assertIn('Reverse Below',state['trades'][0]['exitReason'])
+        self.assertEqual(state['trades'][0]['exitPrice'],100.9)
+        self.assertEqual(state['counts']['UP'],1)
+
+    def test_outage_and_stale_quote_cannot_satisfy_timer(self):
+        state=advance(None,self.config,self.quotes(self.clock),self.clock,True,{})
+        c=self.clock+timedelta(seconds=1)
+        state=advance(state,self.config,self.quotes(c,100.9),c,True,{})
+        c=self.clock+timedelta(seconds=40)
+        state=advance(state,self.config,self.quotes(c,100.9),c,True,{})
+        self.assertEqual(state['trades'],[])
+        self.assertEqual(state['reverseSince']['UP'],c.isoformat())
+        state=advance(state,self.config,self.quotes(self.clock),c+timedelta(seconds=1),True,{})
+        self.assertEqual(state['reverseSince'],{})
+
+    def test_target_and_squareoff_observed_fills_and_no_reentry(self):
+        state=advance(None,self.config,self.quotes(self.clock),self.clock,True,{})
+        c=self.clock+timedelta(seconds=1)
+        state=advance(state,self.config,self.quotes(c,103),c,True,{})
+        self.assertEqual(state['trades'][0]['exitPrice'],103)
+        self.assertEqual(len(state['positions']),1)
+        state=advance(state,self.config,self.quotes(c,103),c,False,{})
+        self.assertEqual(len(state['positions']),1)
+        c=self.clock.replace(hour=15,minute=15)
+        state=advance(state,self.config,self.quotes(c,103),c,False,{})
+        self.assertEqual(state['status'],'complete')
+        self.assertIn('Square-Off',state['trades'][-1]['exitReason'])
+
+    def test_scanner_and_daily_reset(self):
+        q=self.quotes(self.clock)
+        picks=select_basket(q,self.config,self.clock,{})
+        self.assertEqual([p['symbol'] for p in picks],['UP','DOWN'])
+        config=dict(self.config,rvolMode='opt_a',minRvol=4)
+        self.assertEqual(select_basket(q,config,self.clock,{'UP':100000,'DOWN':100000}),[])
+        late=self.clock.replace(hour=14)
+        state=advance(None,self.config,self.quotes(late),late,True,{})
+        self.assertEqual(state['positions'],[])
+
+
+if __name__=='__main__': unittest.main()

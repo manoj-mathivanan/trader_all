@@ -279,7 +279,8 @@ function buildAllowedSymbolsByDate(symbolBarsMap, config) {
 
     const picked = {};
     for (const item of [...ups, ...downs]) {
-      picked[item.sym] = checkMins;
+      picked[item.sym] = config.strategy === 'open_volatile'
+        ? {mins: checkMins, side: item.gapPct > 0 ? 'BUY' : 'SELL', gapPct: item.gapPct} : checkMins;
     }
     return picked;
   };
@@ -332,6 +333,10 @@ function computeZerodhaIntradayCharges(side, qty, entryPrice, exitPrice) {
 }
 
 function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
+  if (config.strategy === 'open_volatile') {
+    if (config.paper) throw new Error('Open Volatile paper requires observed quotes, not historical candles.');
+    return require('./open_volatile.cjs').backtest(sym, bars, allowedByDate, config);
+  }
   const trades = [];
   if (!bars || bars.length < 3) return trades;
   const nextOpen = config.paper || config.entryFillMode === 'next_open';
@@ -581,19 +586,20 @@ function applyFifoDailyCap(sortedTrades, config) {
 }
 
 function computeTradePositionSize(baseEquity, t, config) {
+  const minimum = config.strategy === 'open_volatile' ? 1 : 0;
   const isFifo = config.universeFilter === 'fifo';
   const slots = isFifo ? Math.max(1, parseInt(config.fifoCount, 10) || 4) :
     config.gapCapitalMode === 'per_stock' ? 1 :
       ({top1_gap:2, top2_gap:4, top5_gap:10}[config.universeFilter] || 1);
   const slotCap = baseEquity / slots;
   if (config.sizingMode === 'mis_5x') {
-    return Math.max(0, Math.floor((slotCap * 5) / t.entryPrice));
+    return Math.max(minimum, Math.floor((slotCap * 5) / t.entryPrice));
   } else if (config.sizingMode === 'cash_1x') {
-    return Math.max(0, Math.floor(slotCap / t.entryPrice));
+    return Math.max(minimum, Math.floor(slotCap / t.entryPrice));
   } else {
     const riskRupees = slotCap * (config.riskPct / 100);
     const perShareRisk = Math.max(t.entryPrice * 0.002, Math.abs(t.entryPrice - t.slPrice));
-    return Math.max(0, Math.min(Math.floor((slotCap * 5) / t.entryPrice), Math.floor(riskRupees / perShareRisk)));
+    return Math.max(minimum, Math.min(Math.floor((slotCap * 5) / t.entryPrice), Math.floor(riskRupees / perShareRisk)));
   }
 }
 
@@ -622,9 +628,9 @@ function scoreTrades(trades, config) {
   for (const trade of selected) {
     if (trade.date !== day) {
       day = trade.date;
-      dayStartCapital = config.compounded ? Math.max(5000, equity) : config.capital;
+      dayStartCapital = config.compounded ? Math.max(config.strategy === 'open_volatile' ? 100 : 5000, equity) : config.capital;
     }
-    const capital = config.universeFilter === 'fifo'
+    const capital = config.universeFilter === 'fifo' || config.strategy === 'open_volatile'
       ? dayStartCapital
       : (config.compounded ? Math.max(5000, equity) : config.capital);
     trade.qty = computeTradePositionSize(capital, trade, config);
