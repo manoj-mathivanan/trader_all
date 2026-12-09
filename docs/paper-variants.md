@@ -1,5 +1,11 @@
 # Four independent paper variants
 
+Preparation runs once per minute from 09:00 through 09:13 IST on weekdays:
+the worker checks the shared market-data token and quote API and preloads all
+selected stocks' frozen prior-session history. Preparation status is shown on
+the paper page. It creates no session, basket or order. Selection remains at
+09:14 and immediate entries at 09:15; quote freshness checks still apply.
+
 The user-confirmed profiles replace the previous active reference schedules:
 
 | Tab / storage ID | Entry | Target | Adverse-price exit | Capital |

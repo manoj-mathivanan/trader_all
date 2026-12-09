@@ -38,7 +38,7 @@ def state(preset):
     data = store.read(base, {'enabled': False})
     day = datetime.now(IST).date().isoformat()
     return dict(data, day=day, session=store.read(f'{base}/sessions/{day}'),
-                tokenSaved=store.token_saved())
+                tokenSaved=store.token_saved(),preflight=store.read(f'live/intraday2/preflight/{day}'))
 
 
 def enable(preset, settings, items):
@@ -215,6 +215,40 @@ def saved_presets():
             if name.startswith(prefix) and '/' not in name[len(prefix):]]
 
 
+def preflight(presets, clock, client):
+    """Prepare data before selection; never creates a session, basket or trade."""
+    if clock.weekday() >= 5 or not '09:00' <= clock.strftime('%H:%M') < '09:14':
+        return
+    from core.portfolio import open_volatile_paper
+    users = [u for u in accounts.users() if u['enabled']] if accounts.enabled() else [None]
+    for user in users:
+        with identity.scope(user):
+            items = {}
+            for preset in dict.fromkeys([*presets, *saved_presets()]):
+                saved = store.read(key(preset), {})
+                if saved.get('enabled'):
+                    items.update({s:saved['items'][s] for s in saved['config']['stocks']})
+            if not items: continue
+            name = f'live/intraday2/preflight/{clock.date().isoformat()}'
+            previous = store.read(name, {})
+            record = dict(previous,checkedAt=store.now(),expectedStocks=len(items),status='preparing')
+            try:
+                token = store.token()
+                observations = open_volatile_paper.quotes(client, items, token)
+                # Warm the process cache, including after a server restart. The
+                # persisted prior-session candles are frozen by warmup().
+                for symbol,item in items.items():
+                    warmup(item['isin'],symbol,clock.date().isoformat())
+                record.update(status='prepared',quoteStocks=len(observations),historyStocks=len(items),
+                              freshQuotes=sum(open_volatile_paper.usable(q,clock,True) for q in observations.values()))
+                if len(observations) != len(items): record['status']='incomplete quotes'
+                record.pop('error',None)
+            except Exception as exc:
+                record.update(status='failed',error=str(exc))
+                logger.exception('Intraday2 pre-market preparation failed')
+            store.write(name,record)
+
+
 def statuses(presets, clock, market, stop, client):
     users = [user for user in accounts.users() if user['enabled']] if accounts.enabled() else [None]
     for user in users:
@@ -297,6 +331,7 @@ def schedule(presets):
                 last_poll = poll
                 try:
                     with httpx.Client(timeout=5, limits=httpx.Limits(max_connections=8)) as client:
+                        preflight(presets, clock, client)
                         statuses(presets, clock, {}, stop, client)
                 except Exception:
                     logger.exception('Intraday2 paper scheduler could not update')
