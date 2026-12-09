@@ -78,6 +78,7 @@ function enrichBarsWithIndicators(bars, config) {
   let prevDate = '';
 
   const trList = [];
+  let rmaAtr = 0;
   let upperBand = 0;
   let lowerBand = 0;
   let stDir = 1;
@@ -140,7 +141,10 @@ function enrichBarsWithIndicators(bars, config) {
     const tr = Math.max(b.high - b.low, Math.abs(b.high - prevClose), Math.abs(b.low - prevClose));
     trList.push(tr);
     if (trList.length > stPeriod) trList.shift();
-    const atr = trList.reduce((acc, v) => acc + v, 0) / trList.length;
+    if (i === 0) rmaAtr = tr;
+    else if (i < stPeriod) rmaAtr = (rmaAtr * i + tr) / (i + 1);
+    else rmaAtr = (rmaAtr * (stPeriod - 1) + tr) / stPeriod;
+    const atr = config.stAtrMode === 'rma' ? rmaAtr : trList.reduce((acc, v) => acc + v, 0) / trList.length;
 
     const hl2 = (b.high + b.low) / 2;
     const basicUpper = hl2 + stMult * atr;
@@ -386,6 +390,14 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
     }
 
     if (pos) {
+      if (config.paper && config.paperQuoteExits) {
+        const observed = (config.paperObservedExits || []).find(t => t.symbol === sym && t.entryTime === pos.entryTime);
+        if (observed && Number(observed.exitTime.slice(11,13))*60 + Number(observed.exitTime.slice(14,16)) < b.mins + config.timeframeMins) {
+          trades.push({...observed});
+          pos = null;
+        }
+        continue;
+      }
       let exitPrice = null;
       let exitReason = '';
       const strictClose = config.exitMode === 'strict_close';
@@ -404,7 +416,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         } else if (tgtHit) {
           exitPrice = strictClose ? b.close : pos.target;
           exitReason = 'Target Achieved';
-        } else if (config.strategy === 'orb_supertrend' && b.stDir === -1) {
+        } else if (config.strategy === 'orb_supertrend' && config.s2SlMode !== 'fixed_pct' && b.stDir === -1) {
           exitPrice = b.close;
           exitReason = 'Supertrend Flip';
         } else if (config.strategy === 'ema_ha' && b.emaFast < b.emaSlow) {
@@ -423,7 +435,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         } else if (tgtHit) {
           exitPrice = strictClose ? b.close : pos.target;
           exitReason = 'Target Achieved';
-        } else if (config.strategy === 'orb_supertrend' && b.stDir === 1) {
+        } else if (config.strategy === 'orb_supertrend' && config.s2SlMode !== 'fixed_pct' && b.stDir === 1) {
           exitPrice = b.close;
           exitReason = 'Supertrend Flip';
         } else if (config.strategy === 'ema_ha' && b.emaFast > b.emaSlow) {
@@ -501,13 +513,14 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
       }
     } else if (config.strategy === 'orb_supertrend') {
       targetPct = config.s2TargetPct;
+      if (config.s2SlMode === 'fixed_pct') stopPct = config.s2SlPct;
       if (Number.isFinite(orbHigh) && Number.isFinite(orbLow)) {
         if (b.close > orbHigh && b.close > b.vwap && b.stDir === 1) {
           signalSide = 'BUY';
-          stopAnchor = Math.min(orbLow, b.stLine);
+          stopAnchor = config.s2SlMode === 'fixed_pct' ? undefined : Math.min(orbLow, b.stLine);
         } else if (b.close < orbLow && b.close < b.vwap && b.stDir === -1) {
           signalSide = 'SELL';
-          stopAnchor = Math.max(orbHigh, b.stLine);
+          stopAnchor = config.s2SlMode === 'fixed_pct' ? undefined : Math.max(orbHigh, b.stLine);
         }
       }
     } else if (config.strategy === 'sar_rsi') {
@@ -586,10 +599,10 @@ function applyFifoDailyCap(sortedTrades, config) {
 }
 
 function computeTradePositionSize(baseEquity, t, config) {
-  const minimum = config.strategy === 'open_volatile' ? 1 : 0;
+  const minimum = config.strategy === 'open_volatile' || config.referenceVersion === 'v4' ? 1 : 0;
   const isFifo = config.universeFilter === 'fifo';
   const slots = isFifo ? Math.max(1, parseInt(config.fifoCount, 10) || 4) :
-    config.gapCapitalMode === 'per_stock' ? 1 :
+    config.gapCapitalMode === 'per_stock' && !(config.referenceVersion === 'v4' && !config.paper) ? 1 :
       ({top1_gap:2, top2_gap:4, top5_gap:10}[config.universeFilter] || 1);
   const slotCap = baseEquity / slots;
   if (config.sizingMode === 'mis_5x') {
@@ -628,9 +641,9 @@ function scoreTrades(trades, config) {
   for (const trade of selected) {
     if (trade.date !== day) {
       day = trade.date;
-      dayStartCapital = config.compounded ? Math.max(config.strategy === 'open_volatile' ? 100 : 5000, equity) : config.capital;
+      dayStartCapital = config.compounded ? Math.max(config.strategy === 'open_volatile' || config.referenceVersion === 'v4' ? 100 : 5000, equity) : config.capital;
     }
-    const capital = config.universeFilter === 'fifo' || config.strategy === 'open_volatile'
+    const capital = config.universeFilter === 'fifo' || config.strategy === 'open_volatile' || config.referenceVersion === 'v4'
       ? dayStartCapital
       : (config.compounded ? Math.max(5000, equity) : config.capital);
     trade.qty = computeTradePositionSize(capital, trade, config);

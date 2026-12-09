@@ -1,7 +1,7 @@
 {
   "orb-vwap-supertrend": {
     "name": "ORB — Automated gap selection",
-    "summary": "Friend-compatible gap-only ORB: locks 2 opening gap-up and 2 gap-down stocks, initializes indicators each session and waits for ORB + VWAP + Supertrend. Each stock uses the configured capital budget, matching the reference bot.",
+    "summary": "Friend-compatible gap-only ORB: locks 2 opening gap-up and 2 gap-down stocks, initializes indicators each session and waits for ORB + VWAP + Supertrend. Each stock uses the configured capital budget, matching the reference bot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
     "settings": {
       "strategy": "orb_supertrend",
       "entryFillMode": "next_open",
@@ -11,15 +11,21 @@
       "rescan3m": false,
       "indicatorHistory": "session",
       "gapCapitalMode": "per_stock",
-      "stPeriod": 8,
+      "stPeriod": 9,
       "stMult": 2,
       "s2TargetPct": 0.7,
-      "capital": 100000
+      "capital": 100000,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14",
+      "s2SlMode": "st_flip",
+      "s2SlPct": 0.7,
+      "paperQuoteExits": true
     }
   },
   "orb-fifo": {
     "name": "ORB — FIFO first signals",
-    "summary": "Friend-compatible FIFO: initializes indicators each session and takes the first 5 distinct stocks with ORB + VWAP + Supertrend signals. Simultaneous signals follow the configured universe order; capital is split across 5 slots and exits do not free a slot.",
+    "summary": "Friend-compatible FIFO: initializes indicators each session and takes the first 5 distinct stocks with ORB + VWAP + Supertrend signals. Simultaneous signals follow the configured universe order; capital is split across 5 slots and exits do not free a slot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
     "settings": {
       "strategy": "orb_supertrend",
       "entryFillMode": "next_open",
@@ -27,15 +33,21 @@
       "fifoCount": 5,
       "fifoTieBreak": "universe",
       "indicatorHistory": "session",
-      "stPeriod": 8,
+      "stPeriod": 9,
       "stMult": 2,
       "s2TargetPct": 0.7,
-      "capital": 100000
+      "capital": 100000,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14",
+      "s2SlMode": "st_flip",
+      "s2SlPct": 0.7,
+      "paperQuoteExits": true
     }
   },
   "open-volatile": {
     "name": "Open Volatile — immediate gap entry",
-    "summary": "Reference Open Volatile: locks top 2 gap-up and 2 gap-down stocks from 09:14:30, buys/sells at entry start, targets 1% and exits after 30 seconds of observed prices against entry. Paper uses sampled quotes; historical candle-close reversals are approximations. Full capital budget per stock, as in the reference bot.",
+    "summary": "Reference Open Volatile: locks top 2 gap-up and 2 gap-down stocks from 09:14:00, buys/sells at entry start, targets 1% and exits after 30 seconds of observed prices against entry. Paper uses sampled quotes; historical candle-close reversals are approximations. Full capital budget per stock, as in the reference bot. Version 4 backtests split capital across daily selection slots; paper keeps the reference per-stock gap budget.",
     "settings": {
       "strategy": "open_volatile",
       "universeFilter": "top2_gap",
@@ -46,7 +58,10 @@
       "s5TargetPct": 1,
       "s5ReverseSecs": 30,
       "capital": 100000,
-      "compounded": true
+      "compounded": true,
+      "referenceVersion": "v4",
+      "stAtrMode": "rma",
+      "openScanStart": "09:14"
     }
   }
 }

@@ -76,5 +76,16 @@ class OpenVolatileTests(unittest.TestCase):
         state=advance(None,self.config,self.quotes(late),late,True,{})
         self.assertEqual(state['positions'],[])
 
+    def test_version4_locks_at_0914_and_preserves_legacy_sessions(self):
+        early=self.clock.replace(minute=14,second=0)
+        state=advance(None,self.config,self.quotes(early),early,True,{})
+        self.assertEqual(len(state['basket']),2)
+        self.assertEqual(state['positions'],[])
+        legacy=dict(self.config,openScanStart='09:14:30')
+        old=advance(None,legacy,self.quotes(early),early,True,{})
+        self.assertEqual(old['basket'],[])
+        frozen=advance(old,self.config,self.quotes(early),early,True,{})
+        self.assertEqual(frozen['basket'],[])
+
 
 if __name__=='__main__': unittest.main()

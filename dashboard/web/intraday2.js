@@ -69,7 +69,7 @@ const modes = {orb_supertrend: 'ORB + VWAP + Supertrend', open_volatile: 'Open V
 const strategyFields = {
   open_volatile: [['s5TargetPct','Target (%)',.1,99], ['s5ReverseSecs','Adverse-price duration (seconds)',1,900,1]],
   orb_supertrend: [['orbMins','ORB window (min)',5,60,1], ['s2TargetPct','Target (%)',.1],
-    ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]]
+    ['s2SlPct','Fixed stop loss (%)',.1,99], ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]]
 };
 
 function readSettings() {
@@ -142,12 +142,13 @@ function renderSettings(config) {
       ${inputField('entryEnd','Entry end (IST)','time',config,'min="09:15" max="15:14"')}
       ${select('exitMode','Stop and target exits',{strict_close:'Candle close',wick_touch:'Intrabar high / low touch'},true)}
     </div>
+    ${config.strategy === 'orb_supertrend' ? select('s2SlMode','ORB stop mode',{st_flip:'Supertrend flip + protective stop',fixed_pct:'Fixed percentage stop'}) + select('stAtrMode','Supertrend ATR',{rma:'Wilder smoothing (version 4)',sma:'Rolling average (legacy)'}) : ''}
     ${Object.entries(strategyFields).map(([strategy, fields]) => `<div class="fields" data-strategy-fields="${strategy}">
       ${fields.map(args => numeric(...args)).join('')}</div>`).join('')}
     </section>
     <section class="panel"><div class="section-head"><h2>Capital and sizing</h2></div><div class="fields">
       ${numeric('capital','Base capital (â‚¹)',5000,1000000000)}
-      ${select('gapCapitalMode','Gap ORB capital allocation',{equal_slots:'Split across selected gap slots',per_stock:'Full configured budget per gap stock (reference bot)'},true)}
+      ${config.referenceVersion === 'v4' ? '<p class="field wide">Version 4: backtests split capital across the daily selection slots. Paper gap strategies use the full budget per stock; FIFO splits across its slots.</p>' : select('gapCapitalMode','Gap ORB capital allocation',{equal_slots:'Split across selected gap slots',per_stock:'Full configured budget per gap stock (reference bot)'},true)}
       ${numeric('maxTradesPerDay','Max trades per stock/day',1,10,1)}
       ${select('sizingMode','Sizing',{mis_5x:'5Ã— MIS full margin',cash_1x:'1Ã— cash equity',risk_pct:'Fixed risk per trade'},true)}
       <div id="risk-field" class="field wide">${numeric('riskPct','Risk per trade (%)',.1,20)}</div>
@@ -167,7 +168,10 @@ function updateFields() {
   const fields = root.elements;
   if (!fields.namedItem('universeFilter')) return;
   const strategy = options.presets[preset].settings.strategy;
-  for (const name of ['entryFillMode','gapCapitalMode']) fields.namedItem(name).disabled = strategy === 'open_volatile';
+  for (const name of ['entryFillMode','gapCapitalMode']) {
+    const field = fields.namedItem(name);
+    if (field) field.disabled = strategy === 'open_volatile';
+  }
   const universe = fields.namedItem('universeFilter').value;
   const volume = fields.namedItem('rvolMode').value;
   const useGap = universe.startsWith('top');
@@ -267,8 +271,11 @@ async function showPaper(version = viewVersion) {
   const selected = new Set(form ? [...form.querySelectorAll('input:checked')].map(field => field.value) :
     data.config?.stocks || options.paperStocks);
   const selectedChart = paperNode.querySelector('[data-live-chart-stock]')?.value;
+  const stopSettings = {...options.presets[preset].settings, ...data.config,
+    s2SlMode: form?.elements.namedItem('s2SlMode')?.value || data.config?.s2SlMode || 'st_flip',
+    s2SlPct: form?.elements.namedItem('s2SlPct')?.value || data.config?.s2SlPct || .7};
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
-    ${preset === 'open-volatile' ? '<p>Paper uses observed quotes, locks the basket from 09:14:30 and times adverse prices in seconds. The configured capital is a budget per selected stock. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
+    ${preset === 'open-volatile' ? '<p>Paper uses observed quotes, locks the basket from 09:14:00 and times adverse prices in seconds. The configured capital is a budget per selected stock. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
     <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Simulated capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
@@ -276,9 +283,11 @@ async function showPaper(version = viewVersion) {
     ${!data.enabled ? `<form><details class="stock-box"><summary>Choose Nifty 50 stocks</summary><div class="stocks">
       ${options.paperStocks.map(stock => `<label class="checkbox"><input type="checkbox" value="${esc(stock)}"
       ${selected.has(stock) ? 'checked' : ''}>${esc(stock)}</label>`).join('')}</div></details>
+      ${preset !== 'open-volatile' ? '<div class="fields">' + selectField('s2SlMode','ORB stop mode',{st_flip:'Supertrend flip + protective stop',fixed_pct:'Fixed percentage stop'},stopSettings) + inputField('s2SlPct','Fixed stop loss (%)','number',stopSettings,'min="0.1" max="99" step="0.1"') + '</div>' : ''}
       <button class="primary" type="submit" ${!data.tokenSaved || !options.paperStocks.length || data.session ? 'disabled' : ''}>Enable daily auto-start</button>
       ${data.session ? '<p>A session is already recorded for today. You can enable it again on the next trading day.</p>' : ''}</form>`
       : `<p>${data.config.stocks.length} selected stocks. Stop disables new entries and leaves existing exits active.</p>
+      ${preset !== 'open-volatile' ? `<p>ORB stop: ${data.config.s2SlMode === 'fixed_pct' ? 'fixed ' + esc(data.config.s2SlPct) + '%' : 'Supertrend flip + protective stop'}.</p>` : ''}
       <button type="button" data-paper-stop>Stop new entries</button>`}
     <h3>Today Â· ${esc(data.day)} IST</h3>
     ${data.config?.stocks.length ? `<div class="section-head ledger-head">
@@ -313,7 +322,11 @@ paperNode.addEventListener('submit', async event => {
   const button = event.submitter;
   button.disabled = true;
   try {
-    await api('paper/start', {preset, stocks});
+    const settings = preset === 'open-volatile' ? {} : {
+      s2SlMode: event.target.elements.namedItem('s2SlMode').value,
+      s2SlPct: Number(event.target.elements.namedItem('s2SlPct').value)
+    };
+    await api('paper/start', {preset, stocks, ...settings});
     if (version === viewVersion) { message('Paper trading enabled.'); await showPaper(version); }
   } catch (error) { if (version === viewVersion) message(error.message, true); }
   finally { button.disabled = false; }
@@ -503,7 +516,7 @@ async function showReport(id, offset = 0, symbol = '') {
     </select></label></div>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
     ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
-    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. Paper trading uses observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
+    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. Version 4 backtests split capital across gap slots; paper uses the full configured budget per gap stock and observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
   reportNode.hidden = false;
   chart(reportNode.querySelector('canvas'),result.equity);
 }

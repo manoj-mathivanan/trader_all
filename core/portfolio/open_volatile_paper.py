@@ -88,7 +88,7 @@ def advance(previous, config, observations, clock, enabled, averages):
     # A feed outage/restart cannot establish continuous adverse prices.
     if last and (clock-datetime.fromisoformat(last)).total_seconds() > 5:
         state['reverseSince'] = {}
-    scan_start = 554.5 if start == 555 else start
+    scan_start = (554.0 if cfg.get('openScanStart') == '09:14' else 554.5) if start == 555 else start
     exact = minute+clock.second/60
     last_scan = state['lastScanAt']
     rescan_due = last_scan is None or cfg['rescan3m'] and (clock-datetime.fromisoformat(last_scan)).total_seconds() >= 180

@@ -1,10 +1,12 @@
 # Open Volatile
 
 The `open-volatile` Intraday2 preset implements Strategy 5 from the supplied
-combined dashboard (3). Existing ORB/FIFO schedules are unchanged.
+combined dashboard (4). Existing ORB/FIFO schedules are unchanged.
+
+Current version 4 behavior is detailed in `friend-v4.md`.
 
 Default selection is top two positive and top two negative quote gaps, with the
-volume gate off. The gap basket locks from 09:14:30; entry begins at 09:15.
+volume gate off. The gap basket locks from 09:14:00; entry begins at 09:15.
 Direction is frozen at basket selection. Each stock receives the full INR
 100,000 configured budget with 5x MIS sizing, matching the generated reference
 paper bot. Default target is 1%, adverse-price duration 30 seconds, maximum one
@@ -13,7 +15,7 @@ explicit settings, not recovered historical settings of the friend's old run.
 
 ## Paper execution
 
-An independent quote loop observes Upstox prices approximately once per second,
+An independent quote loop observes Upstox prices with a 250-millisecond idle interval,
 subject to request latency. Entries and exits use observed LTP, not candle
 averages or reconstructed ticks. Targets have priority over reversal exits;
 square-off takes priority at 15:15. A reversal timer starts below entry for a
@@ -52,5 +54,5 @@ minute candles. Original execution CSVs are not inputs. It checks five volume
 filters on both 15-minute and one-minute bars, preserving reference time labels,
 prices, quantity, stops, exit reasons and P&L with numeric tolerance 1e-7.
 
-Minute candles cannot establish the actual 09:14:30 basket or the 30-second
+Minute candles cannot establish the actual 09:14:00 basket or the 30-second
 paper exit path. Historical parity establishes calculation parity only.

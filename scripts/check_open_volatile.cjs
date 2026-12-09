@@ -14,6 +14,8 @@ const engine = require('../core/research/intraday2_engine.cjs');
 const names = ['minsToTimeStr','resampleBars','enrichBarsWithIndicators','buildAllowedSymbolsByDate',
   'computeEntryPrice','computeZerodhaIntradayCharges','executeSingleSymbolBacktest','applyFifoDailyCap',
   'computeTradePositionSize','runPortfolioBacktest'];
+const v4 = source.includes('function getDailyCapitalSlotCount(');
+if (v4) names.push('getDailyCapitalSlotCount');
 const functions = names.map(name => {
   const start = source.indexOf('    function '+name+'(');
   assert.ok(start >= 0, name);
@@ -32,7 +34,7 @@ for (const [symbol, bars] of Object.entries(raw)) {
 const sha = x => crypto.createHash('sha256').update(x).digest('hex');
 const report = {day, referenceSHA256:sha(source),inputSHA256:sha(fs.readFileSync(inputFile)),
   usesOriginalExecutions:false, stocks:Object.keys(raw).length,
-  limitation:'Reference candle-close reversal approximation. Does not validate 30-second tick exits or 09:14:30 pre-open basket. Paper runs separately on observed quotes.', scenarios:[]};
+  limitation:'Reference candle-close reversal approximation. Does not validate 30-second tick exits or the pre-open basket. Paper runs separately on observed quotes.', scenarios:[]};
 const temp = fs.mkdtempSync(path.join(os.tmpdir(),'open-volatile-parity-'));
 try {
   for (const [symbol,bars] of Object.entries(raw)) fs.writeFileSync(path.join(temp,symbol+'.input.json'),JSON.stringify(bars));
@@ -42,6 +44,7 @@ try {
       gapTiming:'open_915',universeFilter:'top2_gap',gapCapitalMode:'per_stock',
       indicatorHistory:'carry',fifoTieBreak:'universe',entryStart:'09:15',entryEnd:'13:00',
       entryStartMins:555,entryEndMins:780,s5TargetPct:1,s5ReverseSecs:30,compounded:true};
+    if (v4) Object.assign(cfg,{referenceVersion:'v4',stAtrMode:'rma',stPeriod:9});
     const state = {...cfg,datasets:structuredClone(raw),selectedSymbols:new Set(cfg.stocks),trades:[],equityCurve:[]};
     const context = vm.createContext({STATE:state,showToast(){},renderBacktestResults(){}});
     vm.runInContext(functions,context,{timeout:1000});

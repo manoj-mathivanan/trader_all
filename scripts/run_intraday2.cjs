@@ -14,7 +14,7 @@ function run(dataset, request, output) {
   const config = {...settings, entryStartMins: minutes(settings.entryStart), entryEndMins: minutes(settings.entryEnd)};
   const inputs = [];
   const scanBars = Object.create(null);
-  const needsScan = config.universeFilter.startsWith('top');
+  const needsScan = !config.indicatorsOnly && config.universeFilter.startsWith('top');
 
   function load(symbol, expectedHash) {
     if (!/^[A-Z0-9&-]+$/.test(symbol)) throw new Error('Invalid symbol');
@@ -42,9 +42,11 @@ function run(dataset, request, output) {
     : scanBars;
   const allowed = buildAllowedSymbolsByDate(scanInput, config);
   let candidates = [];
+  const indicators = {};
   for (const [index, symbol] of config.stocks.entries()) {
     const bars = enrichBarsWithIndicators(load(symbol, needsScan ? inputs[index].sha256 : undefined), config);
-    candidates = candidates.concat(executeSingleSymbolBacktest(symbol, bars, allowed, config));
+    if (config.indicatorsOnly) indicators[symbol] = {stDir:bars.at(-1)?.stDir, stLine:bars.at(-1)?.stLine};
+    else candidates = candidates.concat(executeSingleSymbolBacktest(symbol, bars, allowed, config));
     console.log(JSON.stringify({completed: index + 1}));
   }
   const positions = [];
@@ -63,6 +65,7 @@ function run(dataset, request, output) {
   }));
   const result = {config: settings, inputs, summary: summarize(trades, config.capital), stocks, trades, positions,
     engineSHA256: sha256(fs.readFileSync(require.resolve('../core/research/intraday2_engine.cjs')))};
+  if (config.indicatorsOnly) result.indicators = indicators;
   if (config.strategy === 'open_volatile') {
     result.strategySHA256 = sha256(fs.readFileSync(require.resolve('../core/research/open_volatile.cjs')));
     result.executionModel = 'Reference candle-open entries and candle-close reversal approximation; not tick-level paper execution.';

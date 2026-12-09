@@ -147,7 +147,7 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
         presets = values['presets']
         self.assertEqual(set(presets), {'orb-vwap-supertrend', 'orb-fifo', 'open-volatile'})
-        self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 8)
+        self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 9)
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['universeFilter'], 'top2_gap')
         self.assertEqual(presets['orb-fifo']['settings']['universeFilter'], 'fifo')
         self.assertEqual(presets['orb-fifo']['settings']['fifoCount'], 5)

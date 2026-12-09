@@ -186,6 +186,8 @@ def tick(preset, schedule, clock, token, market, client):
     config = dict(session_settings, preset=preset, fromDate=day, toDate=day, paper=True,
                   paperEntryMinutes=entry_minutes, paperStart=session_settings.get('paperStart', minute_at(schedule['enabledAt'], day)),
                   paperStop=minute_at(schedule['disabledAt'], day) if not schedule['enabled'] else SQUARE_OFF_MINUTE)
+    if session_settings.get('paperQuoteExits'):
+        config['paperObservedExits'] = old.get('observedExits', []) if old else []
     result = intraday2_runner.invoke(config, (
         (symbol, warmup(items[symbol]['isin'], symbol, day) + current[symbol][:count]) for symbol in stocks))
     complete = count > SQUARE_OFF_MINUTE - OPEN_MINUTE and not result['positions']
@@ -196,6 +198,11 @@ def tick(preset, schedule, clock, token, market, client):
         latest = store.read(base)
         if latest != schedule:
             return
+        if session_settings.get('paperQuoteExits'):
+            from core.portfolio.orb_quote_paper import merge_observed
+            record = merge_observed(record, store.read(session_name))
+            record['config'].pop('paperObservedExits', None)
+            record['status'] = 'complete' if count > SQUARE_OFF_MINUTE - OPEN_MINUTE and not record['positions'] else 'running'
         store.write(session_name, record)
         if not old:
             store.write(base + '/days', [day, *store.read(base + '/days', [])])
@@ -244,16 +251,19 @@ def schedule(presets):
 
     def quote_loop():
         from core.portfolio import open_volatile_paper as volatile
+        from core.portfolio import orb_quote_paper
         while not stop.is_set():
             try:
                 clock = datetime.now(IST)
-                if clock.weekday() < 5 and '09:14:30' <= clock.strftime('%H:%M:%S') <= '15:35:00':
+                if clock.weekday() < 5 and '09:14:00' <= clock.strftime('%H:%M:%S') <= '15:35:00':
                     users = [u for u in accounts.users() if u['enabled']] if accounts.enabled() else [None]
                     for user in users:
                         with identity.scope(user):
                             for preset in dict.fromkeys([*presets, *saved_presets()]):
                                 saved = store.read(key(preset))
-                                if not saved or saved['config'].get('strategy') != 'open_volatile': continue
+                                if not saved: continue
+                                is_volatile = saved['config'].get('strategy') == 'open_volatile'
+                                if not is_volatile and not saved['config'].get('paperQuoteExits'): continue
                                 latest = store.read(key(preset) + '/days', [])[:1]
                                 if latest and latest[0] < clock.date().isoformat():
                                     previous_name = f'{key(preset)}/sessions/{latest[0]}'
@@ -266,12 +276,12 @@ def schedule(presets):
                                 if not old and clock.strftime('%H:%M') > saved['config']['entryEnd']: continue
                                 try:
                                     with httpx.Client(timeout=2) as client:
-                                        volatile.tick(preset, saved, datetime.now(IST), store.token(), client)
+                                        (volatile if is_volatile else orb_quote_paper).tick(preset, saved, datetime.now(IST), store.token(), client)
                                 except Exception:
                                     logger.exception('Open Volatile paper quote session could not update')
             except Exception:
                 logger.exception('Open Volatile quote scheduler could not update')
-            stop.wait(1)
+            stop.wait(.25)
 
     def loop():
         last_poll = None

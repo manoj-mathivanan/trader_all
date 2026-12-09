@@ -39,6 +39,10 @@ class Settings(BaseModel):
     fifoCount: int = Field(4, ge=1, le=50)
     fifoTieBreak: Literal['symbol', 'universe'] = 'symbol'
     indicatorHistory: Literal['carry', 'session'] = 'carry'
+    referenceVersion: Literal['v3', 'v4'] = 'v4'
+    stAtrMode: Literal['sma', 'rma'] = 'rma'
+    paperQuoteExits: bool = False
+    openScanStart: Literal['09:14', '09:14:30'] = '09:14'
     gapCapitalMode: Literal['equal_slots', 'per_stock'] = 'equal_slots'
     gapTiming: Literal['entry_start', 'open_915'] = 'entry_start'
     rvolMode: Literal['opt_a', 'opt_b', 'opt_c1', 'opt_c2', 'off'] = 'opt_a'
@@ -55,7 +59,9 @@ class Settings(BaseModel):
     s1TargetPct: float = Field(1.5, ge=.1, lt=100)
     orbMins: int = Field(15, ge=5, le=60)
     s2TargetPct: float = Field(.7, ge=.1, lt=100)
-    stPeriod: int = Field(7, ge=3, le=30)
+    stPeriod: int = Field(9, ge=3, le=30)
+    s2SlMode: Literal['st_flip', 'fixed_pct'] = 'st_flip'
+    s2SlPct: float = Field(.7, ge=.1, lt=100)
     stMult: float = Field(2, ge=1, le=10)
     s3SarStep: float = Field(.02, ge=.01)
     s3SarMax: float = Field(.2, ge=.05)
@@ -99,6 +105,8 @@ class PaperRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     preset: str
     stocks: list[str] = Field(min_length=1, max_length=50)
+    s2SlMode: Literal['st_flip', 'fixed_pct'] | None = None
+    s2SlPct: float | None = Field(None, ge=.1, lt=100)
 
 
 def available_presets():
@@ -276,7 +284,12 @@ def paper_start(value: PaperRequest):
     if missing := [symbol for symbol, item in items.items()
                    if item['isin'] not in coverage or coverage[item['isin']][0] >= day]:
         raise HTTPException(422, 'No PostgreSQL warm-up history for ' + ', '.join(missing) + '.')
-    return paper.enable(value.preset, Settings(**info['settings']).model_dump(), items)
+    settings = dict(info['settings'])
+    if settings['strategy'] == 'orb_supertrend':
+        settings.update(value.model_dump(exclude_none=True, include={'s2SlMode', 's2SlPct'}))
+    elif value.s2SlMode is not None or value.s2SlPct is not None:
+        raise HTTPException(422, 'ORB stop settings do not apply to Open Volatile.')
+    return paper.enable(value.preset, Settings(**settings).model_dump(), items)
 
 
 class PaperStop(BaseModel):
