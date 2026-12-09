@@ -37,6 +37,9 @@ class Settings(BaseModel):
     exitMode: Literal['wick_touch', 'strict_close'] = 'wick_touch'
     universeFilter: Literal['all', 'top1_gap', 'top2_gap', 'top5_gap', 'fifo'] = 'top2_gap'
     fifoCount: int = Field(4, ge=1, le=50)
+    fifoTieBreak: Literal['symbol', 'universe'] = 'symbol'
+    indicatorHistory: Literal['carry', 'session'] = 'carry'
+    gapCapitalMode: Literal['equal_slots', 'per_stock'] = 'equal_slots'
     gapTiming: Literal['entry_start', 'open_915'] = 'entry_start'
     rvolMode: Literal['opt_a', 'opt_b', 'opt_c1', 'opt_c2', 'off'] = 'opt_a'
     minRvol: float = Field(4, ge=0)

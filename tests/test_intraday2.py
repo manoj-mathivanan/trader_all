@@ -13,6 +13,28 @@ from core.research.intraday_data import IST
 
 
 class Intraday2Tests(unittest.TestCase):
+    @patch.object(paper.store, 'write')
+    @patch.object(paper.store, 'read')
+    @patch.object(paper, 'warmup', return_value=[])
+    @patch.object(paper.intraday2_runner, 'invoke')
+    def test_running_session_keeps_its_config_when_next_session_schedule_changes(self, invoke, warmup, read, write):
+        day = '2026-12-09'
+        base = paper.key('orb-fifo')
+        old_config = dict(stocks=['INFY'], timeframeMins=15, fifoCount=4,
+                          paperStart=555, paperEntryMinutes=[555,570])
+        old = dict(status='running', candleCount=16, config=old_config)
+        schedule = dict(enabled=True, enabledAt=day+'T09:15:00+05:30',
+                        config=dict(old_config, fifoCount=5, indicatorHistory='session'),
+                        items={'INFY':dict(symbol='INFY',isin='TEST')})
+        read.side_effect = lambda name, default=None: old if name==base+'/sessions/'+day else schedule if name==base else default
+        invoke.side_effect = lambda config, inputs: dict(config=config, positions=[])
+        clock = datetime.fromisoformat(day+'T09:46:00').replace(tzinfo=IST)
+        paper.tick('orb-fifo',schedule,clock,'unused',{'TEST':[{} for _ in range(31)]},None)
+        used = invoke.call_args.args[0]
+        self.assertEqual(used['fifoCount'],4)
+        self.assertNotIn('indicatorHistory',used)
+        self.assertEqual(used['paperEntryMinutes'],[555,570,585])
+
     def setUp(self):
         keys = patch.object(paper.store, 'keys', return_value=[])
         keys.start()
@@ -128,7 +150,15 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['stPeriod'], 8)
         self.assertEqual(presets['orb-vwap-supertrend']['settings']['universeFilter'], 'top2_gap')
         self.assertEqual(presets['orb-fifo']['settings']['universeFilter'], 'fifo')
-        self.assertEqual(presets['orb-fifo']['settings']['fifoCount'], 4)
+        self.assertEqual(presets['orb-fifo']['settings']['fifoCount'], 5)
+        gap = presets['orb-vwap-supertrend']['settings']
+        self.assertEqual(gap['gapTiming'], 'open_915')
+        self.assertEqual(gap['rvolMode'], 'off')
+        self.assertFalse(gap['rescan3m'])
+        self.assertEqual(gap['indicatorHistory'], 'session')
+        self.assertEqual(gap['gapCapitalMode'], 'per_stock')
+        self.assertEqual(presets['orb-fifo']['settings']['indicatorHistory'], 'session')
+        self.assertEqual(presets['orb-fifo']['settings']['fifoTieBreak'], 'universe')
         self.assertTrue(all(p['settings']['strategy'] == 'orb_supertrend' for p in presets.values()))
 
     def test_retired_presets_cannot_start_new_sessions(self):

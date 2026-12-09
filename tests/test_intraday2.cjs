@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const {executeSingleSymbolBacktest} = require('../core/research/intraday2_engine.cjs');
+const {enrichBarsWithIndicators} = require('../core/research/intraday2_engine.cjs');
 
 const prior = {date:'2026-11-25', time:'15:15', mins:915, open:100, high:102, low:97, close:100};
 const day = '2026-11-26';
@@ -26,6 +27,7 @@ assert.deepEqual(run(candles.slice(0,-1), {paperCutoff:584}), []);
 assert.deepEqual(run(candles, {paperStart:586}), []);
 assert.deepEqual(run(candles, {paperEntryMinutes:[]}), []);
 assert.deepEqual(run(candles, {paperStop:585}), []);
+assert.deepEqual(run(candles, {entryEndMins:570}), []);
 const [position] = run(candles, {});
 assert.equal(position.entryPrice,108);
 assert.equal(position.entryTime,day+' 09:45');
@@ -72,6 +74,30 @@ assert.ok(accepted.every(t => t.qty === 2500));
 assert.equal(selectPaperCandidates(signals, {...fifoConfig, sizingMode:'cash_1x'})[0].qty, 500);
 assert.equal(selectPaperCandidates(signals, {...fifoConfig, sizingMode:'risk_pct', riskPct:1})[0].qty, 250);
 console.log('Paper FIFO caps distinct daily stocks across closed and open trades and sizes equal slots.');
+
+const tied = [candidate('Z','09:45'),candidate('A','09:45'),candidate('M','09:45')];
+assert.deepEqual(selectPaperCandidates(tied,{...fifoConfig,fifoCount:2}).map(t=>t.symbol),['A','M']);
+assert.deepEqual(selectPaperCandidates([...tied].reverse(),{...fifoConfig,fifoCount:2}).map(t=>t.symbol),['A','M']);
+// Watching 50 symbols must not dilute the four selected gap slots. Sizing must
+// respect the selected mode and permit a zero quantity when a slot cannot buy.
+const gapConfig={...fifoConfig,universeFilter:'top2_gap',stocks:Array.from({length:50},(_,i)=>String(i))};
+assert.equal(selectPaperCandidates([candidate('A','09:45')],gapConfig)[0].qty,1250);
+assert.equal(selectPaperCandidates([candidate('A','09:45')],{...gapConfig,sizingMode:'cash_1x'})[0].qty,250);
+assert.equal(selectPaperCandidates([candidate('A','09:45')],{...gapConfig,sizingMode:'risk_pct',riskPct:1})[0].qty,125);
+assert.deepEqual(selectPaperCandidates([candidate('A','09:45',{entryPrice:30000})],{...gapConfig,sizingMode:'cash_1x'}),[]);
+assert.deepEqual(selectPaperCandidates([candidate('A','09:45',{entryPrice:1e9}),candidate('B','09:45')],{...fifoConfig,fifoCount:1}).map(t=>t.symbol),['B']);
+assert.deepEqual(selectPaperCandidates(tied,{...fifoConfig,fifoCount:2,stocks:['Z','A','M'],fifoTieBreak:'universe'}).map(t=>t.symbol),['Z','A']);
+assert.equal(selectPaperCandidates([candidate('A','09:45')],{...gapConfig,gapCapitalMode:'per_stock'})[0].qty,5000);
+assert.equal(selectPaperCandidates([candidate('A','09:45')],{...gapConfig,paper:true})[0].qty,100);
+const dailyResetBars=[{...prior,open:109,high:110,low:108,close:109,volume:100},
+  {...bar('09:15',555,95,96,90,91),volume:100}];
+const indicatorConfig={s1FastEma:9,s1SlowEma:20,stPeriod:8,stMult:2,s3SarStep:.02,s3SarMax:.2};
+const carried=enrichBarsWithIndicators(structuredClone(dailyResetBars),indicatorConfig);
+const reset=enrichBarsWithIndicators(structuredClone(dailyResetBars),{...indicatorConfig,indicatorHistory:'session'});
+assert.equal(carried[1].stDir,-1);
+assert.equal(reset[1].stDir,1);
+assert.equal(reset[1].stLine,81);
+assert.equal(reset.length,2); // Preserve opening and warm-up bars for execution/scanning.
 
 async function testPreviewWithOlderServer(saved = false) {
   const featured = require('../dashboard/web/intraday2-presets.json');

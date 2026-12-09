@@ -49,6 +49,14 @@ function resampleBars(rawBars, tfMins) {
 function enrichBarsWithIndicators(bars, config) {
   const n = bars.length;
   if (!n) return [];
+  if (config.indicatorHistory === 'session') {
+    const sessions = [];
+    for (const bar of bars) {
+      if (!sessions.length || sessions.at(-1)[0].date !== bar.date) sessions.push([]);
+      sessions.at(-1).push(bar);
+    }
+    return sessions.flatMap(session => enrichBarsWithIndicators(session, {...config, indicatorHistory:'carry'}));
+  }
 
   const fastP = config.s1FastEma;
   const slowP = config.s1SlowEma;
@@ -352,6 +360,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
 
     if (config.paper && pending) {
       if (b.mins === pending.signalMinute + config.timeframeMins && b.mins < config.paperStop &&
+          b.mins >= config.entryStartMins && b.mins <= config.entryEndMins &&
           b.mins < config.paperCutoff && config.paperEntryMinutes.includes(b.mins)) {
         const long = pending.side === 'BUY';
         const entryPrice = b.open * (1 + (long ? 1 : -1) * config.slippagePct / 100);
@@ -571,32 +580,39 @@ function applyFifoDailyCap(sortedTrades, config) {
 
 function computeTradePositionSize(baseEquity, t, config) {
   const isFifo = config.universeFilter === 'fifo';
-  const slots = isFifo ? Math.max(1, parseInt(config.fifoCount, 10) || 4) : 1;
+  const slots = isFifo ? Math.max(1, parseInt(config.fifoCount, 10) || 4) :
+    config.gapCapitalMode === 'per_stock' ? 1 :
+      ({top1_gap:2, top2_gap:4, top5_gap:10}[config.universeFilter] || 1);
   const slotCap = baseEquity / slots;
   if (config.sizingMode === 'mis_5x') {
-    return Math.max(1, Math.floor((slotCap * 5) / t.entryPrice));
+    return Math.max(0, Math.floor((slotCap * 5) / t.entryPrice));
   } else if (config.sizingMode === 'cash_1x') {
-    return Math.max(1, Math.floor(slotCap / t.entryPrice));
+    return Math.max(0, Math.floor(slotCap / t.entryPrice));
   } else {
     const riskRupees = slotCap * (config.riskPct / 100);
     const perShareRisk = Math.max(t.entryPrice * 0.002, Math.abs(t.entryPrice - t.slPrice));
-    return Math.max(1, Math.min(Math.floor((slotCap * 5) / t.entryPrice), Math.floor(riskRupees / perShareRisk)));
+    return Math.max(0, Math.min(Math.floor((slotCap * 5) / t.entryPrice), Math.floor(riskRupees / perShareRisk)));
   }
 }
 
 function selectPaperCandidates(candidates, config) {
   // Include both open and closed trades: a closed stock still owns its daily FIFO slot.
-  const ordered = [...candidates].sort((a, b) => a.entryTime.localeCompare(b.entryTime));
-  return applyFifoDailyCap(ordered, config).filter(trade => {
-    trade.qty = config.universeFilter === 'fifo'
-      ? computeTradePositionSize(config.capital, trade, config)
-      : Math.floor(config.capital / config.stocks.length * 5 / trade.entryPrice);
+  const ordered = [...candidates].sort((a, b) => a.entryTime.localeCompare(b.entryTime) ||
+    (config.fifoTieBreak === 'universe' ? config.stocks.indexOf(a.symbol) - config.stocks.indexOf(b.symbol) : a.symbol.localeCompare(b.symbol)));
+  const affordable = ordered.filter(trade => {
+    // Old saved paper sessions predate allocation modes. Replaying one must
+    // preserve its recorded sizing while new explicit profiles use new rules.
+    trade.qty = config.paper && config.universeFilter !== 'fifo' && config.gapCapitalMode === undefined
+      ? Math.floor(config.capital / config.stocks.length * 5 / trade.entryPrice)
+      : computeTradePositionSize(config.capital, trade, config);
     return trade.qty > 0;
   });
+  return applyFifoDailyCap(affordable, config);
 }
 
 function scoreTrades(trades, config) {
-  trades.sort((a, b) => a.entryTime.localeCompare(b.entryTime));
+  trades.sort((a, b) => a.entryTime.localeCompare(b.entryTime) ||
+    (config.fifoTieBreak === 'universe' ? config.stocks.indexOf(a.symbol) - config.stocks.indexOf(b.symbol) : a.symbol.localeCompare(b.symbol)));
   const selected = applyFifoDailyCap(trades, config);
   let equity = config.capital;
   let day = '';
@@ -610,6 +626,7 @@ function scoreTrades(trades, config) {
       ? dayStartCapital
       : (config.compounded ? Math.max(5000, equity) : config.capital);
     trade.qty = computeTradePositionSize(capital, trade, config);
+    if (!trade.qty) continue;
     const direction = trade.side === 'BUY' ? 1 : -1;
     trade.grossPnl = direction * (trade.exitPrice - trade.entryPrice) * trade.qty;
     trade.charges = computeZerodhaIntradayCharges(trade.side, trade.qty, trade.entryPrice, trade.exitPrice);
@@ -617,7 +634,7 @@ function scoreTrades(trades, config) {
     equity += trade.netPnl;
     trade.equity = equity;
   }
-  return selected;
+  return selected.filter(trade => trade.qty > 0);
 }
 
 function summarize(trades, capital) {

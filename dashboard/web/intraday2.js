@@ -112,6 +112,7 @@ function renderSettings(config) {
           ? {fifo:'First qualifying ORB signals (FIFO)'}
           : {top1_gap:'Top 1 gap up & down', top2_gap:'Top 2 gap up & down', top5_gap:'Top 5 gap up & down'}, true)}
         <div id="fifo-fields" class="field wide">${numeric('fifoCount','Max FIFO stocks per day',1,50,1)}</div>
+        ${select('fifoTieBreak','Simultaneous signal order',{symbol:'Alphabetical symbol',universe:'Configured universe order'},true)}
         <div id="gap-fields" class="field wide">
           ${select('gapTiming','Gap check',{entry_start:'At entry start', open_915:'At market open (09:15)'})}
           ${select('rvolMode','Volume filter',{opt_a:'Min relative volume + gap', opt_b:'Gap Ã— relative volume',
@@ -130,6 +131,7 @@ function renderSettings(config) {
       ${inputField('fromDate','From date','date',config,dateAttrs)}
       ${inputField('toDate','To date','date',config,dateAttrs)}
       ${select('timeframeMins','Candle timeframe',{1:'1 minute',3:'3 minutes',5:'5 minutes',10:'10 minutes',15:'15 minutes'})}
+      ${select('indicatorHistory','Indicator history',{carry:'Carry prior-session history',session:'Initialize each session (friend exports)'},true)}
       ${numeric('slippagePct','Slippage (% per side)',0,99.99)}
       ${select('entryFillMode','Entry fill price',{ocl3:'Average of open, close and low',close:'Candle close',hlc3:'Average of high, low and close'},true)}
     </div></section>
@@ -144,6 +146,7 @@ function renderSettings(config) {
     </section>
     <section class="panel"><div class="section-head"><h2>Capital and sizing</h2></div><div class="fields">
       ${numeric('capital','Base capital (â‚¹)',5000,1000000000)}
+      ${select('gapCapitalMode','Gap ORB capital allocation',{equal_slots:'Split across selected gap slots',per_stock:'Full configured budget per gap stock (reference bot)'},true)}
       ${numeric('maxTradesPerDay','Max trades per stock/day',1,10,1)}
       ${select('sizingMode','Sizing',{mis_5x:'5Ã— MIS full margin',cash_1x:'1Ã— cash equity',risk_pct:'Fixed risk per trade'},true)}
       <div id="risk-field" class="field wide">${numeric('riskPct','Risk per trade (%)',.1,20)}</div>

@@ -1,10 +1,15 @@
 {
   "orb-vwap-supertrend": {
     "name": "ORB — Automated gap selection",
-    "summary": "Automatically picks the top 2 gap-up and top 2 gap-down stocks passing the volume filter, then waits for ORB + VWAP + Supertrend confirmation.",
+    "summary": "Friend-compatible gap-only ORB: locks 2 opening gap-up and 2 gap-down stocks, initializes indicators each session and waits for ORB + VWAP + Supertrend. Each stock uses the configured capital budget, matching the reference bot.",
     "settings": {
       "strategy": "orb_supertrend",
       "universeFilter": "top2_gap",
+      "gapTiming": "open_915",
+      "rvolMode": "off",
+      "rescan3m": false,
+      "indicatorHistory": "session",
+      "gapCapitalMode": "per_stock",
       "stPeriod": 8,
       "stMult": 2,
       "s2TargetPct": 0.7,
@@ -13,11 +18,13 @@
   },
   "orb-fifo": {
     "name": "ORB — FIFO first signals",
-    "summary": "Watches all selected Nifty 50 stocks and takes the first 4 distinct stocks with ORB + VWAP + Supertrend signals each day. Capital is split equally across 4 slots; exits do not free a slot.",
+    "summary": "Friend-compatible FIFO: initializes indicators each session and takes the first 5 distinct stocks with ORB + VWAP + Supertrend signals. Simultaneous signals follow the configured universe order; capital is split across 5 slots and exits do not free a slot.",
     "settings": {
       "strategy": "orb_supertrend",
       "universeFilter": "fifo",
-      "fifoCount": 4,
+      "fifoCount": 5,
+      "fifoTieBreak": "universe",
+      "indicatorHistory": "session",
       "stPeriod": 8,
       "stMult": 2,
       "s2TargetPct": 0.7,

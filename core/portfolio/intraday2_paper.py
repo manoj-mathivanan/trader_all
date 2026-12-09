@@ -155,7 +155,10 @@ def tick(preset, schedule, clock, token, market, client):
     if (complete and not archive_candles) or (not schedule['enabled'] and not old):
         return
     items = schedule['items']
-    stocks = schedule['config']['stocks']
+    # An in-progress session owns its strategy settings. Schedule migrations
+    # apply to subsequent sessions unless an empty session is explicitly reset.
+    session_settings = old.get('config', schedule['config']) if old else schedule['config']
+    stocks = session_settings['stocks']
     missing = [(symbol, items[symbol]) for symbol in stocks if items[symbol]['isin'] not in market]
     if missing:
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -168,7 +171,7 @@ def tick(preset, schedule, clock, token, market, client):
     count = min(map(len, current.values()))
     if not count or old and count <= old['candleCount']:
         return
-    interval = schedule['config']['timeframeMins']
+    interval = session_settings['timeframeMins']
     if interval > 1 and count % interval not in (0, 1):
         count -= (count - 1) % interval
         if old and count <= old['candleCount']:
@@ -180,8 +183,8 @@ def tick(preset, schedule, clock, token, market, client):
     current_minute = clock.hour * 60 + clock.minute
     if opened < SQUARE_OFF_MINUTE and 1 <= current_minute - opened <= 2 and opened not in entry_minutes:
         entry_minutes.append(opened)
-    config = dict(schedule['config'], preset=preset, fromDate=day, toDate=day, paper=True,
-                  paperEntryMinutes=entry_minutes, paperStart=minute_at(schedule['enabledAt'], day),
+    config = dict(session_settings, preset=preset, fromDate=day, toDate=day, paper=True,
+                  paperEntryMinutes=entry_minutes, paperStart=session_settings.get('paperStart', minute_at(schedule['enabledAt'], day)),
                   paperStop=minute_at(schedule['disabledAt'], day) if not schedule['enabled'] else SQUARE_OFF_MINUTE)
     result = intraday2_runner.invoke(config, (
         (symbol, warmup(items[symbol]['isin'], symbol, day) + current[symbol][:count]) for symbol in stocks))
