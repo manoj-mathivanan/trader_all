@@ -133,7 +133,7 @@ function renderSettings(config) {
       ${select('timeframeMins','Candle timeframe',{1:'1 minute',3:'3 minutes',5:'5 minutes',10:'10 minutes',15:'15 minutes'})}
       ${select('indicatorHistory','Indicator history',{carry:'Carry prior-session history',session:'Initialize each session (friend exports)'},true)}
       ${numeric('slippagePct','Slippage (% per side)',0,99.99)}
-      ${select('entryFillMode','Entry fill price',{ocl3:'Average of open, close and low',close:'Candle close',hlc3:'Average of high, low and close'},true)}
+      ${select('entryFillMode','Entry fill price',{next_open:'Next candle open after confirmation',ocl3:'Legacy: average of signal open, close and low',close:'Legacy: signal candle close',hlc3:'Legacy: average of signal high, low and close'},true)}
     </div></section>
     <section class="panel"><div class="section-head"><h2>Strategy engine</h2>
       <button type="button" data-command="reset">Reset defaults</button></div><div class="fields">

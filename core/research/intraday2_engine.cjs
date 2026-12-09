@@ -1,8 +1,8 @@
 'use strict';
 
 // Compatibility rules adapted from the supplied combined simulator.
-// Keep same-bar fills and entry-order compounding here for trade-by-trade comparison.
-// A forward runner must use observable prices after the signal is available.
+// Legacy same-bar fill modes remain available for reference comparisons.
+// next_open and forward paper fills use prices after completed confirmation.
 const MARKET_OPEN = 555;
 
 function minsToTimeStr(mins) {
@@ -334,6 +334,7 @@ function computeZerodhaIntradayCharges(side, qty, entryPrice, exitPrice) {
 function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
   const trades = [];
   if (!bars || bars.length < 3) return trades;
+  const nextOpen = config.paper || config.entryFillMode === 'next_open';
 
   let curDate = '';
   let orbHigh = -Infinity;
@@ -358,10 +359,11 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
     if (config.fromDate && b.date < config.fromDate) continue;
     if (config.toDate && b.date > config.toDate) continue;
 
-    if (config.paper && pending) {
-      if (b.mins === pending.signalMinute + config.timeframeMins && b.mins < config.paperStop &&
+    if (nextOpen && pending) {
+      if (b.mins === pending.signalMinute + config.timeframeMins && b.mins < 915 &&
           b.mins >= config.entryStartMins && b.mins <= config.entryEndMins &&
-          b.mins < config.paperCutoff && config.paperEntryMinutes.includes(b.mins)) {
+          (!config.paper || (b.mins < config.paperStop && b.mins < config.paperCutoff &&
+                            config.paperEntryMinutes.includes(b.mins)))) {
         const long = pending.side === 'BUY';
         const entryPrice = b.open * (1 + (long ? 1 : -1) * config.slippagePct / 100);
         const levels = entryLevels(pending, entryPrice);
@@ -383,7 +385,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
       let exitReason = '';
       const strictClose = config.exitMode === 'strict_close';
 
-      if (config.paper && b.mins >= 915) {
+      if (nextOpen && b.mins >= 915) {
         exitPrice = b.open;
         exitReason = 'EOD Auto Square-Off (15:15)';
       } else if (config.paper && b.mins + config.timeframeMins > config.paperCutoff) {
@@ -392,7 +394,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         const slHit = strictClose ? (b.close <= pos.sl) : (b.low <= pos.sl);
         const tgtHit = strictClose ? (b.close >= pos.target) : (b.high >= pos.target);
         if (slHit) {
-          exitPrice = strictClose ? b.close : (config.paper ? Math.min(b.open, pos.sl) : pos.sl);
+          exitPrice = strictClose ? b.close : (nextOpen ? Math.min(b.open, pos.sl) : pos.sl);
           exitReason = 'Stop Loss Hit';
         } else if (tgtHit) {
           exitPrice = strictClose ? b.close : pos.target;
@@ -411,7 +413,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
         const slHit = strictClose ? (b.close >= pos.sl) : (b.high >= pos.sl);
         const tgtHit = strictClose ? (b.close <= pos.target) : (b.low <= pos.target);
         if (slHit) {
-          exitPrice = strictClose ? b.close : (config.paper ? Math.max(b.open, pos.sl) : pos.sl);
+          exitPrice = strictClose ? b.close : (nextOpen ? Math.max(b.open, pos.sl) : pos.sl);
           exitReason = 'Stop Loss Hit';
         } else if (tgtHit) {
           exitPrice = strictClose ? b.close : pos.target;
@@ -535,7 +537,7 @@ function executeSingleSymbolBacktest(sym, bars, allowedByDate, config) {
 
     if (signalSide) {
       const signal = {side: signalSide, stopAnchor, stopPct, targetPct};
-      if (config.paper) {
+      if (nextOpen) {
         pending = {...signal, signalMinute: b.mins};
         continue;
       }

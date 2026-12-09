@@ -29,6 +29,15 @@ assert.deepEqual(run(candles, {paperEntryMinutes:[]}), []);
 assert.deepEqual(run(candles, {paperStop:585}), []);
 assert.deepEqual(run(candles, {entryEndMins:570}), []);
 const [position] = run(candles, {});
+const [historicalNextOpen] = run([...candles,bar('15:15',915,108.4,108.4,108.4,108.4)],
+  {paper:false,entryFillMode:'next_open'});
+assert.equal(historicalNextOpen.entryTime,day+' 09:45');
+assert.equal(historicalNextOpen.entryPrice,108);
+assert.equal(historicalNextOpen.exitPrice,108.4);
+assert.deepEqual(run(candles.slice(0,-1),{paper:false,entryFillMode:'next_open'}),[]);
+const gapStopBars=[...candles,bar('10:00',600,90,92,89,91)];
+assert.equal(run(gapStopBars,{paper:false,entryFillMode:'next_open'})[0].exitPrice,90);
+assert.deepEqual(run(candles,{paper:false,entryFillMode:'next_open',entryEndMins:570}),[]);
 assert.equal(position.entryPrice,108);
 assert.equal(position.entryTime,day+' 09:45');
 assert.equal(position.exitPrice,undefined);

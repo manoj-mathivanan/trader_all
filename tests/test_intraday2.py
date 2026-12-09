@@ -155,6 +155,7 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(gap['gapTiming'], 'open_915')
         self.assertEqual(gap['rvolMode'], 'off')
         self.assertFalse(gap['rescan3m'])
+        self.assertEqual(gap['entryFillMode'], 'next_open')
         self.assertEqual(gap['indicatorHistory'], 'session')
         self.assertEqual(gap['gapCapitalMode'], 'per_stock')
         self.assertEqual(presets['orb-fifo']['settings']['indicatorHistory'], 'session')

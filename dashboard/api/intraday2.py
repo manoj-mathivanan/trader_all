@@ -30,7 +30,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     timeframeMins: Literal[1, 3, 5, 10, 15] = 15
     slippagePct: float = Field(0, ge=0, lt=100)
-    entryFillMode: Literal['ocl3', 'close', 'hlc3'] = 'ocl3'
+    entryFillMode: Literal['next_open', 'ocl3', 'close', 'hlc3'] = 'next_open'
     strategy: Literal['ema_ha', 'orb_supertrend', 'sar_rsi', 'fib_zone'] = 'orb_supertrend'
     entryStart: str = Field('09:15', pattern=r'^\d{2}:[0-5]\d$')
     entryEnd: str = Field('13:00', pattern=r'^\d{2}:[0-5]\d$')

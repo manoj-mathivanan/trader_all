@@ -18,6 +18,14 @@ ORB/VWAP/Supertrend confirmation and next-open entries. The source-default
 December 8 target exits suggest a lower runtime target; fills alone cannot
 establish its exact value.
 
+New backtests default to `entryFillMode=next_open`: a completed signal
+queues an entry at the following candle's opening price, with stop and target
+anchored to that fill and cutoff exits at the 15:15 open. Signal-candle OCL3,
+HLC3 and close fills remain explicit legacy options for reproducing the HTML
+simulator; they are not post-confirmation execution prices. Existing saved
+configs retain their recorded mode. This backtest correction preserves the
+existing next-open execution behavior of the production paper runner.
+
 Session initialization matches all 132 exported indicator observations within
 rounding precision. It is now an explicit strategy setting; raw prior-session
 candles remain available for gap ranking. Older saved configurations without

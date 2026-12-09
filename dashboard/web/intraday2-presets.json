@@ -4,6 +4,7 @@
     "summary": "Friend-compatible gap-only ORB: locks 2 opening gap-up and 2 gap-down stocks, initializes indicators each session and waits for ORB + VWAP + Supertrend. Each stock uses the configured capital budget, matching the reference bot.",
     "settings": {
       "strategy": "orb_supertrend",
+      "entryFillMode": "next_open",
       "universeFilter": "top2_gap",
       "gapTiming": "open_915",
       "rvolMode": "off",
@@ -21,6 +22,7 @@
     "summary": "Friend-compatible FIFO: initializes indicators each session and takes the first 5 distinct stocks with ORB + VWAP + Supertrend signals. Simultaneous signals follow the configured universe order; capital is split across 5 slots and exits do not free a slot.",
     "settings": {
       "strategy": "orb_supertrend",
+      "entryFillMode": "next_open",
       "universeFilter": "fifo",
       "fifoCount": 5,
       "fifoTieBreak": "universe",
