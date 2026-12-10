@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, timedelta
 
-from core.portfolio.open_volatile_paper import advance, select_basket
+from core.portfolio.open_volatile_paper import advance, select_basket, usable
 from dashboard.api.intraday2 import PRESETS, Settings
 
 
@@ -86,6 +86,25 @@ class OpenVolatileTests(unittest.TestCase):
         self.assertEqual(old['basket'],[])
         frozen=advance(old,self.config,self.quotes(early),early,True,{})
         self.assertEqual(frozen['basket'],[])
+
+    def test_today_auction_print_is_valid_at_0914_but_not_regular_session_fill(self):
+        clock=self.clock.replace(minute=14)
+        q=self.quotes(clock)['UP']
+        q['last_trade_time']=str(int(clock.replace(minute=10).timestamp()*1000))
+        self.assertTrue(usable(q,clock,True))
+        q['timestamp']=str(int(self.clock.timestamp()*1000))
+        self.assertFalse(usable(q,self.clock,False))
+        q['last_trade_time']=str(int((clock-timedelta(days=1)).timestamp()*1000))
+        self.assertFalse(usable(q,self.clock,True))
+
+    def test_small_provider_clock_skew_is_accepted_but_future_or_stale_feed_is_not(self):
+        q=self.quotes(self.clock)['UP']
+        q['timestamp']=str(int((self.clock+timedelta(milliseconds=50)).timestamp()*1000))
+        self.assertTrue(usable(q,self.clock))
+        q['timestamp']=str(int((self.clock+timedelta(seconds=3)).timestamp()*1000))
+        self.assertFalse(usable(q,self.clock))
+        q['timestamp']=str(int((self.clock-timedelta(seconds=11)).timestamp()*1000))
+        self.assertFalse(usable(q,self.clock))
 
 
 if __name__=='__main__': unittest.main()

@@ -33,9 +33,17 @@ def usable(q, clock, preopen=False):
         observed = (datetime.fromtimestamp(float(stamp) / 1000, IST) if str(stamp).replace('.', '', 1).isdigit()
                     else datetime.fromisoformat(stamp).astimezone(IST))
         traded = datetime.fromtimestamp(float(q['last_trade_time']) / 1000, IST)
+        feed_age = (clock-observed).total_seconds()
+        trade_age = (clock-traded).total_seconds()
+        # Final auction prints can precede the 09:14 selection by minutes.
+        # Require today's pre-open trade and a current provider response, not
+        # an impossible continuous stream of auction trades during the buffer.
+        # Small provider/server clock skew must not reject a current response.
+        trade_current = (traded.hour*60+traded.minute >= 540 and trade_age >= -2) if preopen else (
+            traded.hour*60+traded.minute >= 555 and -2 <= trade_age <= 10)
         return (all(math.isfinite(v) and v > 0 for v in (price, previous))
-                and observed.date() == clock.date() and 0 <= (clock-observed).total_seconds() <= 10
-                and traded.date() == clock.date() and 0 <= (clock-traded).total_seconds() <= (60 if preopen else 10))
+                and observed.date() == clock.date() and -2 <= feed_age <= 10
+                and traded.date() == clock.date() and trade_current)
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         return False
 
