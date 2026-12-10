@@ -14,21 +14,34 @@ from core.research.intraday_data import IST
 
 
 def quotes(client, items, token):
-    url = 'https://api.upstox.com/v2/market-quote/quotes?' + urlencode(
+    url = 'https://api.upstox.com/v3/market-quote/quotes?' + urlencode(
         {'instrument_key': ','.join(item['key'] for item in items.values())})
     response = upstox.get(client, url, headers={'Authorization': 'Bearer ' + token,
                                                'Accept': 'application/json'}).json()
     if response.get('status') != 'success':
         raise ValueError('Open Volatile quotes unavailable.')
     by_key = {q.get('instrument_token'): q for q in response.get('data', {}).values()}
-    fields=('last_price','ohlc','volume','timestamp','last_trade_time','average_volume')
+    fields=('last_price','prev_close_price','net_change','ohlc','volume','timestamp','last_trade_time','average_volume')
     return {s: {k:q[k] for k in fields if k in q} for s,item in items.items()
             if (q:=by_key.get(item['key'])) is not None}
 
 
+def previous_close(q):
+    """Use the previous session reference, never today's OHLC close (= LTP)."""
+    if q.get('prev_close_price') is not None:
+        value=float(q['prev_close_price'])
+    elif q.get('net_change') is not None:
+        value=float(q['last_price'])-float(q['net_change'])
+    else:
+        raise ValueError('Quote has no previous-session close reference')
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError('Invalid previous-session close reference')
+    return value
+
+
 def usable(q, clock, preopen=False):
     try:
-        price, previous = float(q['last_price']), float(q['ohlc']['close'])
+        price, previous = float(q['last_price']), previous_close(q)
         stamp = q['timestamp']
         observed = (datetime.fromtimestamp(float(stamp) / 1000, IST) if str(stamp).replace('.', '', 1).isdigit()
                     else datetime.fromisoformat(stamp).astimezone(IST))
@@ -54,7 +67,7 @@ def select_basket(observations, config, clock, averages):
     fraction = min(1, max(5, clock.hour*60+clock.minute-555)/375)
     for symbol in config['stocks']:
         q = observations[symbol]
-        price, previous = float(q['last_price']), float(q['ohlc']['close'])
+        price, previous = float(q['last_price']), previous_close(q)
         volume = float(q.get('volume') or 0)
         average = averages.get(symbol) or float(q.get('average_volume') or 0)
         rvol = volume/(average*fraction) if average > 0 else 1

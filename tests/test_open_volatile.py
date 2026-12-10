@@ -1,7 +1,8 @@
 import unittest
 from datetime import datetime, timedelta
 
-from core.portfolio.open_volatile_paper import advance, select_basket, usable
+from core.portfolio.open_volatile_paper import advance, select_basket, usable, previous_close, quotes
+import httpx
 from dashboard.api.intraday2 import PRESETS, Settings
 
 
@@ -11,7 +12,7 @@ class OpenVolatileTests(unittest.TestCase):
         self.clock=datetime.fromisoformat('2026-12-10T09:15:00+05:30')
 
     def quotes(self,clock,up=101,down=99):
-        return {s:dict(last_price=p,ohlc={'close':100},volume=100,
+        return {s:dict(last_price=p,prev_close_price=100,ohlc={'close':100},volume=100,
                        timestamp=str(int(clock.timestamp()*1000)),last_trade_time=str(int(clock.timestamp()*1000)))
                 for s,p in [('UP',up),('DOWN',down)]}
 
@@ -105,6 +106,23 @@ class OpenVolatileTests(unittest.TestCase):
         self.assertFalse(usable(q,self.clock))
         q['timestamp']=str(int((self.clock-timedelta(seconds=11)).timestamp()*1000))
         self.assertFalse(usable(q,self.clock))
+
+    def test_previous_close_never_uses_current_ohlc_close(self):
+        self.assertEqual(previous_close(dict(last_price=102,prev_close_price=100,ohlc={'close':102})),100)
+        self.assertEqual(previous_close(dict(last_price=102,net_change=2,ohlc={'close':102})),100)
+        with self.assertRaises(ValueError): previous_close(dict(last_price=102,ohlc={'close':102}))
+
+    def test_realistic_quote_adapter_produces_nonzero_gaps(self):
+        ts=str(int(self.clock.timestamp()*1000))
+        def handler(request):
+            self.assertEqual(request.url.path,'/v3/market-quote/quotes')
+            return httpx.Response(200,json=dict(status='success',data={s:dict(instrument_token=s,last_price=p,
+                prev_close_price=100,ohlc=dict(open=p,high=p,low=p,close=p),timestamp=ts,last_trade_time=ts,volume=100)
+                for s,p in [('UP',102),('DOWN',98)]}))
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            values=quotes(client,{'UP':{'key':'UP'},'DOWN':{'key':'DOWN'}},'unused')
+        picks=select_basket(values,self.config,self.clock,{})
+        self.assertEqual([(p['symbol'],p['side'],p['gap']) for p in picks],[('UP','BUY',2),('DOWN','SELL',-2)])
 
 
 if __name__=='__main__': unittest.main()

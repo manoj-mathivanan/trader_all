@@ -14,7 +14,7 @@ class QuoteExitTests(unittest.TestCase):
 
     def quotes(self,price):
         ts=str(int(self.clock.timestamp()*1000))
-        return {'INFY':dict(last_price=price,ohlc={'close':100},timestamp=ts,last_trade_time=ts)}
+        return {'INFY':dict(last_price=price,prev_close_price=100,ohlc={'close':100},timestamp=ts,last_trade_time=ts)}
 
     def test_targets_do_not_wait_for_candles_and_use_observed_fill(self):
         r=mark_exits(self.record,self.quotes(102),{},self.clock)

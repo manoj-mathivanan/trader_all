@@ -14,7 +14,7 @@ class IndependentVariantTests(unittest.TestCase):
 
     def quotes(self,clock,up=101):
         ts=str(int(clock.timestamp()*1000))
-        return {s:dict(last_price=p,ohlc={'close':100},volume=100,timestamp=ts,last_trade_time=ts)
+        return {s:dict(last_price=p,prev_close_price=100,ohlc={'close':100},volume=100,timestamp=ts,last_trade_time=ts)
                 for s,p in zip(self.stocks,[up,102,99,98])}
 
     def config(self,seconds):
