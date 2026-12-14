@@ -1,6 +1,6 @@
 {
   "fifo-gap-10s": {
-    "name": "FIFO Gap — 10 seconds",
+    "name": "Open Volatile — 10 seconds",
     "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 10 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
     "settings": {
       "strategy": "open_volatile",
@@ -19,7 +19,7 @@
     }
   },
   "fifo-gap-20s": {
-    "name": "FIFO Gap — 20 seconds",
+    "name": "Open Volatile — 20 seconds",
     "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 20 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
     "settings": {
       "strategy": "open_volatile",
@@ -38,7 +38,7 @@
     }
   },
   "fifo-gap-30s": {
-    "name": "FIFO Gap — 30 seconds",
+    "name": "Open Volatile — 30 seconds",
     "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 30 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
     "settings": {
       "strategy": "open_volatile",

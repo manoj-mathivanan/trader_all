@@ -10,13 +10,14 @@ The user-confirmed profiles replace the previous active reference schedules:
 
 | Tab / storage ID | Entry | Target | Adverse-price exit | Capital |
 | --- | --- | --- | --- | --- |
-| FIFO Gap 10s / `fifo-gap-10s` | Immediate gap entry at 09:15 | 1% | 10 seconds | INR 200,000 total |
-| FIFO Gap 20s / `fifo-gap-20s` | Immediate gap entry at 09:15 | 1% | 20 seconds | INR 200,000 total |
-| FIFO Gap 30s / `fifo-gap-30s` | Immediate gap entry at 09:15 | 1% | 30 seconds | INR 200,000 total |
+| Open Volatile 10s / `fifo-gap-10s` | Immediate gap entry at 09:15 | 1% | 10 seconds | INR 200,000 total |
+| Open Volatile 20s / `fifo-gap-20s` | Immediate gap entry at 09:15 | 1% | 20 seconds | INR 200,000 total |
+| Open Volatile 30s / `fifo-gap-30s` | Immediate gap entry at 09:15 | 1% | 30 seconds | INR 200,000 total |
 | ORB / `orb-gap-top2` | ORB + VWAP + Supertrend 7/2 confirmation, then next open | 0.8% | Supertrend flip + protective stop | INR 200,000 total |
 
-“FIFO Gap” is the user's name for immediate Open Volatile entries here. It does
-not mean the retired first-five-ORB-signals scanner. All four select two positive
+The three immediate-entry tabs are named “Open Volatile”. Their existing
+`fifo-gap-*` storage IDs are retained to preserve links and trade history. They
+do not use the retired first-five-ORB-signals scanner. All four select two positive
 and two negative Gap % stocks with no volume filter. Immediate variants lock
 from 09:14; ORB uses the opening gap. Supertrend retains version 4 Wilder ATR
 and ORB initializes indicators each session.
