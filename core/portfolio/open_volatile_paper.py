@@ -103,6 +103,8 @@ def advance(previous, config, observations, clock, enabled, averages):
         observationCount=0, lastScanAt=None)
     if state['status'] == 'complete': return state
     cfg = state['config']
+    if cfg.get('s5SlMode')=='fixed_pct':
+        state['executionModel']='Observed Upstox quotes; fixed percentage target and stop; no time-based exit; no broker orders'
     start, end = [int(t[:2])*60+int(t[3:]) for t in (cfg['entryStart'], cfg['entryEnd'])]
     valid = {s:q for s,q in observations.items() if usable(q,clock,minute<555)}
     last = state.get('lastObservationAt')
@@ -134,7 +136,7 @@ def advance(previous, config, observations, clock, enabled, averages):
             if qty <= 0: continue
             state['positions'].append(dict(symbol=symbol,date=day,side=side,qty=qty,
                 entryPrice=price,entryTime=f'{day} {clock:%H:%M:%S}',entryObservedAt=stamp,
-                entryQuote=valid[symbol],slPrice=0,
+                entryQuote=valid[symbol],slPrice=price*(1+(-1 if side=='BUY' else 1)*cfg['s5SlPct']/100) if cfg.get('s5SlMode')=='fixed_pct' else 0,
                 target=price*(1+(1 if side=='BUY' else -1)*cfg['s5TargetPct']/100)))
             state['counts'][symbol]=state['counts'].get(symbol,0)+1
     remaining = []
@@ -150,8 +152,9 @@ def advance(previous, config, observations, clock, enabled, averages):
         adverse=price < pos['entryPrice'] if long else price > pos['entryPrice']
         reason=''
         if minute >= 915: reason='EOD Auto Square-Off (15:15)'
+        elif cfg.get('s5SlMode')=='fixed_pct' and (price <= pos['slPrice'] if long else price >= pos['slPrice']): reason='Stop Loss Hit'
         elif target: reason='Target Achieved'
-        elif adverse:
+        elif cfg.get('s5SlMode')!='fixed_pct' and adverse:
             since=state['reverseSince'].setdefault(symbol,stamp)
             if (clock-datetime.fromisoformat(since)).total_seconds() >= cfg['s5ReverseSecs']:
                 reason=f"Reverse {'Below' if long else 'Above'} Entry ({cfg['s5ReverseSecs']}s SL)"

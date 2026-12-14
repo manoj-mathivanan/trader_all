@@ -20,3 +20,10 @@ trades=run([bar('09:15',555,101,101,100,100),bar('09:30',570,100,100,99,99)],{s5
 assert.equal(trades.length,0); // The historical model cannot time multi-bar adversity.
 assert.throws(()=>run([bar('09:15',555,101,101,100,100)],{paper:true}),/observed quotes/);
 console.log('Open Volatile reference historical entries, exit priority and duration approximation verified.');
+const fixed={s5SlMode:'fixed_pct',s5SlPct:.25,s5TargetPct:.7};
+trades=run([bar('09:15',555,101,110,90,100),bar('09:30',570,100,100,99,99)],fixed);
+assert.equal(trades[0].exitReason,'Stop Loss Hit');
+assert.equal(trades[0].slPrice,101*(1-.25/100));
+assert.equal(trades[0].exitPrice,trades[0].slPrice);
+trades=run([bar('09:15',555,101,101.5,100.9,101),bar('09:30',570,100,100,99,99)],fixed);
+assert.equal(trades[0].exitPrice,100); // Adverse opening gap fills beyond the threshold.

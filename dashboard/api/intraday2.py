@@ -71,6 +71,8 @@ class Settings(BaseModel):
     s4TargetPct: float = Field(2, ge=.1, lt=100)
     s5TargetPct: float = Field(1, ge=.1, lt=100)
     s5ReverseSecs: int = Field(30, ge=1, le=900)
+    s5SlMode: Literal['timed', 'fixed_pct'] = 'timed'
+    s5SlPct: float = Field(.25, gt=0, lt=100)
     capital: float = Field(100_000, ge=5000, le=1_000_000_000)
     maxTradesPerDay: int = Field(1, ge=1, le=10)
     sizingMode: Literal['mis_5x', 'cash_1x', 'risk_pct'] = 'mis_5x'

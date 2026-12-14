@@ -67,7 +67,7 @@ function checkField(name, value, label) {
 
 const modes = {orb_supertrend: 'ORB + VWAP + Supertrend', open_volatile: 'Open Volatile'};
 const strategyFields = {
-  open_volatile: [['s5TargetPct','Target (%)',.1,99], ['s5ReverseSecs','Adverse-price duration (seconds)',1,900,1]],
+  open_volatile: [['s5TargetPct','Target (%)',.1,99], ['s5SlPct','Fixed stop loss (%)',.01,99]],
   orb_supertrend: [['orbMins','ORB window (min)',5,60,1], ['s2TargetPct','Target (%)',.1],
     ['s2SlPct','Fixed stop loss (%)',.1,99], ['stPeriod','Supertrend period',3,30,1], ['stMult','Supertrend multiplier',1,10]]
 };
@@ -281,7 +281,7 @@ async function showPaper(version = viewVersion) {
     s2SlPct: form?.elements.namedItem('s2SlPct')?.value || data.config?.s2SlPct || .7};
   paperNode.innerHTML = `<div class="section-head"><h2>Papertrade</h2><span>${data.enabled ? 'Scheduled' : 'Stopped'}</span></div>
     <p>Preparation starts at 09:00 IST; gap selection begins at 09:14 and immediate entries at 09:15. ${data.preflight ? 'Preparation: ' + esc(data.preflight.status) + ' · checked ' + esc(data.preflight.checkedAt) + ' · quotes ' + esc(data.preflight.quoteStocks ?? 0) + '/' + esc(data.preflight.expectedStocks) + ' · history ' + esc(data.preflight.historyStocks ?? 0) + '/' + esc(data.preflight.expectedStocks) : 'Waiting for the morning preparation window.'}</p>
-    ${isVolatile() ? '<p>Paper uses observed quotes, locks the basket from 09:14:00 and times adverse prices in seconds. Each tab has an independent total budget, split equally across four fixed stock slots. Feed gaps reset the timer; fills retain their quote evidence.</p>' : ''}
+    ${isVolatile() ? '<p>Paper uses observed quotes, locks the basket from 09:14:00 and exits at a 0.7% target or 0.25% fixed stop from entry. No time-based stop applies. Each tab has an independent total budget, split equally across four fixed stock slots. Exits use fresh observed quotes; fills retain their quote evidence.</p>' : ''}
     <p>Automatic weekday start at 09:15 IST · stop new entries and square off at 15:15 IST. Stock picking is automatic within your selected Nifty 50 universe. Independent total capital per session is ${money(data.config?.capital ?? options.presets[preset].settings.capital)}, split across 4 slots. Each stock receives one quarter of this budget before 5x sizing; unused slots remain unallocated.</p>
     <div class="actions"><button type="button" data-check-upstox ${data.tokenSaved ? '' : 'disabled'}>Check Upstox</button>
       <span data-upstox-status role="status">${esc(lastUpstoxCheck)}</span></div>
@@ -522,7 +522,7 @@ async function showReport(id, offset = 0, symbol = '') {
     </select></label></div>
     ${table(['Stock','Side','Entry time','Entry','Exit time','Exit','Shares','Stop','Charges','Net P&L','Exit reason'],ledger)}
     ${result.total>50 ? pagination(reportOffset,50,result.total,'ledger') : ''}
-    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Reference historical model: entries use the candle open. Reversal exits use candle closes; minute candles cannot verify a continuous 30-second reversal or the pre-open basket. These variants split their independent total budget across four slots in both backtests and paper trading; paper exits use observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
+    <p class="disclosure">${result.config.strategy === 'open_volatile' ? 'Historical entries use the candle open. Fixed stops and targets use candle ranges, with stop priority if both are touched. Candle data cannot establish intrabar order or the pre-open basket. These variants split their independent total budget across four slots in both backtests and paper trading; paper exits use observed quotes.' : 'Entry fills follow saved settings. Next-open fills use the candle after completed confirmation; legacy modes use signal-candle prices.'}</p>`;
   reportNode.hidden = false;
   chart(reportNode.querySelector('canvas'),result.equity);
 }

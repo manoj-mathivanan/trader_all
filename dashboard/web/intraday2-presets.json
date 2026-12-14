@@ -1,7 +1,7 @@
 {
-  "fifo-gap-10s": {
-    "name": "Open Volatile — 10 seconds",
-    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 10 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
+  "open-volatile-fixed": {
+    "name": "Open Volatile",
+    "summary": "Select the top 2 gap-up and 2 gap-down stocks by Gap % from 09:14; buy/sell at 09:15 using fresh quotes. Target 0.7%; fixed stop loss 0.25% from entry, with no time-based exit. INR 200,000 total split across four slots, with 5x sizing.",
     "settings": {
       "strategy": "open_volatile",
       "universeFilter": "top2_gap",
@@ -9,51 +9,14 @@
       "rvolMode": "off",
       "rescan3m": true,
       "gapCapitalMode": "equal_slots",
-      "s5TargetPct": 1,
-      "s5ReverseSecs": 10,
+      "s5TargetPct": 0.7,
       "capital": 200000,
       "compounded": false,
       "referenceVersion": "v4",
       "stAtrMode": "rma",
-      "openScanStart": "09:14"
-    }
-  },
-  "fifo-gap-20s": {
-    "name": "Open Volatile — 20 seconds",
-    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 20 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
-    "settings": {
-      "strategy": "open_volatile",
-      "universeFilter": "top2_gap",
-      "gapTiming": "open_915",
-      "rvolMode": "off",
-      "rescan3m": true,
-      "gapCapitalMode": "equal_slots",
-      "s5TargetPct": 1,
-      "s5ReverseSecs": 20,
-      "capital": 200000,
-      "compounded": false,
-      "referenceVersion": "v4",
-      "stAtrMode": "rma",
-      "openScanStart": "09:14"
-    }
-  },
-  "fifo-gap-30s": {
-    "name": "Open Volatile — 30 seconds",
-    "summary": "Immediate Open Volatile entry at 09:15: buy the top 2 gap-up stocks and sell the top 2 gap-down stocks, selected by Gap % only from 09:14. Target 1%; exit after 30 seconds of observed prices against entry. Independent INR 200,000 total budget split across four slots, with 5x sizing. This variant does not wait for ORB confirmation.",
-    "settings": {
-      "strategy": "open_volatile",
-      "universeFilter": "top2_gap",
-      "gapTiming": "open_915",
-      "rvolMode": "off",
-      "rescan3m": true,
-      "gapCapitalMode": "equal_slots",
-      "s5TargetPct": 1,
-      "s5ReverseSecs": 30,
-      "capital": 200000,
-      "compounded": false,
-      "referenceVersion": "v4",
-      "stAtrMode": "rma",
-      "openScanStart": "09:14"
+      "openScanStart": "09:14",
+      "s5SlMode": "fixed_pct",
+      "s5SlPct": 0.25
     }
   },
   "orb-gap-top2": {

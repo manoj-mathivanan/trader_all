@@ -8,7 +8,7 @@ from dashboard.api.intraday2 import PRESETS, Settings
 
 class OpenVolatileTests(unittest.TestCase):
     def setUp(self):
-        self.config=dict(Settings(**dict(PRESETS['fifo-gap-30s']['settings'],capital=100000,gapCapitalMode='per_stock')).model_dump(),stocks=['UP','DOWN'])
+        self.config=dict(Settings(**dict(dict(PRESETS['open-volatile-fixed']['settings'],s5SlMode='timed',s5TargetPct=1,s5ReverseSecs=30),capital=100000,gapCapitalMode='per_stock')).model_dump(),stocks=['UP','DOWN'])
         self.clock=datetime.fromisoformat('2026-12-10T09:15:00+05:30')
 
     def quotes(self,clock,up=101,down=99):
@@ -111,6 +111,26 @@ class OpenVolatileTests(unittest.TestCase):
         self.assertEqual(previous_close(dict(last_price=102,prev_close_price=100,ohlc={'close':102})),100)
         self.assertEqual(previous_close(dict(last_price=102,net_change=2,ohlc={'close':102})),100)
         with self.assertRaises(ValueError): previous_close(dict(last_price=102,ohlc={'close':102}))
+
+    def test_fixed_stop_has_no_timer_and_long_short_thresholds_are_correct(self):
+        for side,prior,adverse,stop,target in [('BUY',99,99.9,99.75,100.7),('SELL',101,100.1,100.25,99.3)]:
+            with self.subTest(side=side):
+                config=dict(Settings(**PRESETS['open-volatile-fixed']['settings']).model_dump(),stocks=['UP'])
+                def q(clock,price):
+                    ts=str(int(clock.timestamp()*1000))
+                    return {'UP':dict(last_price=price,prev_close_price=prior,timestamp=ts,last_trade_time=ts)}
+                state=advance(None,config,q(self.clock,100),self.clock,True,{})
+                self.assertEqual(state['positions'][0]['slPrice'],stop)
+                self.assertAlmostEqual(state['positions'][0]['target'],target)
+                later=self.clock+timedelta(seconds=60)
+                held=advance(state,config,q(later,adverse),later,True,{})
+                self.assertEqual(len(held['positions']),1)
+                self.assertEqual(held['reverseSince'],{})
+                closed=advance(held,config,q(later,stop),later,True,{})
+                self.assertEqual(closed['trades'][0]['exitReason'],'Stop Loss Hit')
+                self.assertEqual(closed['trades'][0]['exitPrice'],stop)
+                won=advance(state,config,q(later,target),later,True,{})
+                self.assertEqual(won['trades'][0]['exitReason'],'Target Achieved')
 
     def test_realistic_quote_adapter_produces_nonzero_gaps(self):
         ts=str(int(self.clock.timestamp()*1000))

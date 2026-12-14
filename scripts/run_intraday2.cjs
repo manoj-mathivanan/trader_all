@@ -68,7 +68,9 @@ function run(dataset, request, output) {
   if (config.indicatorsOnly) result.indicators = indicators;
   if (config.strategy === 'open_volatile') {
     result.strategySHA256 = sha256(fs.readFileSync(require.resolve('../core/research/open_volatile.cjs')));
-    result.executionModel = 'Reference candle-open entries and candle-close reversal approximation; not tick-level paper execution.';
+    result.executionModel = config.s5SlMode === 'fixed_pct'
+      ? 'Candle-open entries; fixed percentage target and stop; stop-first OHLC approximation. Paper fills use observed quotes.'
+      : 'Reference candle-open entries and candle-close reversal approximation; not tick-level paper execution.';
   }
   fs.writeFileSync(output + '.tmp', JSON.stringify(result));
   fs.renameSync(output + '.tmp', output);

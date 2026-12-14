@@ -1,3 +1,19 @@
+# Current paper strategies
+
+The three timed Open Volatile variants are archived. The active `open-volatile-fixed`
+profile has a 0.7% target and a 0.25% fixed stop from the actual entry price.
+There is no timed exit. Buys stop below entry and target above; sells stop above
+entry and target below. Both exit on fresh observed quotes, so actual fills can
+cross the configured threshold. Historical tests use stop-first OHLC handling
+and adverse opening-gap fills; they do not guarantee threshold execution.
+
+Selection remains Top 2 gap-up / Top 2 gap-down by Gap % only, from 09:14,
+with immediate entries from 09:15. Total capital remains INR 200,000 split into
+four INR 50,000 slots before 5x sizing, with compounding off. The ORB profile is
+unchanged. Archived sessions keep their original timer rules and trade records.
+
+The former four-profile configuration below is retained as historical context.
+
 # Four independent paper variants
 
 Preparation runs once per minute from 09:00 through 09:13 IST on weekdays:

@@ -18,7 +18,7 @@ class IndependentVariantTests(unittest.TestCase):
                 for s,p in zip(self.stocks,[up,102,99,98])}
 
     def config(self,seconds):
-        return dict(Settings(**PRESETS[f'fifo-gap-{seconds}s']['settings']).model_dump(),stocks=self.stocks)
+        return dict(Settings(**dict(PRESETS['open-volatile-fixed']['settings'],s5SlMode='timed',s5TargetPct=1,s5ReverseSecs=seconds)).model_dump(),stocks=self.stocks)
 
     def test_four_slots_share_two_lakh_per_variant(self):
         for seconds in (10,20,30):

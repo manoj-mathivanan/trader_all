@@ -146,7 +146,7 @@ class Intraday2Tests(unittest.TestCase):
         values = intraday2.options()
         self.assertEqual(values['coverage']['INFY'], ('2025-11-11', '2026-11-11'))
         presets = values['presets']
-        self.assertEqual(set(presets), {'fifo-gap-10s','fifo-gap-20s','fifo-gap-30s','orb-gap-top2'})
+        self.assertEqual(set(presets), {'open-volatile-fixed','orb-gap-top2'})
         for name,value in presets.items():
             cfg=value['settings']
             self.assertEqual(cfg['capital'],200000)
@@ -161,11 +161,11 @@ class Intraday2Tests(unittest.TestCase):
         self.assertEqual(gap['entryFillMode'],'next_open')
         self.assertEqual(gap['indicatorHistory'],'session')
         self.assertTrue(gap['paperQuoteExits'])
-        for seconds in (10,20,30):
-            cfg=presets[f'fifo-gap-{seconds}s']['settings']
-            self.assertEqual(cfg['strategy'],'open_volatile')
-            self.assertEqual(cfg['s5TargetPct'],1)
-            self.assertEqual(cfg['s5ReverseSecs'],seconds)
+        cfg=presets['open-volatile-fixed']['settings']
+        self.assertEqual(cfg['strategy'],'open_volatile')
+        self.assertEqual(cfg['s5TargetPct'],.7)
+        self.assertEqual(cfg['s5SlMode'],'fixed_pct')
+        self.assertEqual(cfg['s5SlPct'],.25)
 
     def test_retired_presets_cannot_start_new_sessions(self):
         for preset in ('ema-ha','sar-rsi','fib-zone','orb-fifo','orb-vwap-supertrend','open-volatile'):
